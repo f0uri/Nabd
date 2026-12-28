@@ -155,11 +155,16 @@ private data class ReelPage(val item: ReelItem, val clip: TikTokClip? = null)
         } else {
             val pager = rememberPagerState { pages.size }
             // The next page is fetched before the last one is reached, so the swipe never waits on the network.
-            LaunchedEffect(pager.currentPage, pages.size) { if (pager.currentPage >= pages.size - 2) onMore() }
-            VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { pages[it].item.key }) { index ->
-                ReelStage(page = pages[index], me = me, playing = active && index == pager.currentPage, busy = busy,
+            LaunchedEffect(pager.currentPage, pages.size) {
+                if (pages.isNotEmpty() && pager.currentPage >= pages.size - 2) onMore()
+            }
+            // A clip that dies leaves the list while the pager is showing it, so an index is
+            // read defensively: a shrinking list must never index past its end.
+            VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { index -> pages.getOrNull(index)?.item?.key ?: "page-$index" }) { index ->
+                val page = pages.getOrNull(index)
+                if (page != null) ReelStage(page = page, me = me, playing = active && index == pager.currentPage, busy = busy,
                     onPulse = onPulse, onComment = onComment, onShare = onShare,
-                    onDead = { pages[index].clip?.let { clip -> onDropClip(clip.id) } })
+                    onDead = { page.clip?.let { clip -> onDropClip(clip.id) } })
             }
         }
         Row(Modifier.padding(top = 34.dp, start = 14.dp, end = 14.dp).align(Alignment.TopStart),

@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import app.nabd.nativeapp.data.Diagnostics
 import app.nabd.nativeapp.data.ThemeStore
 import app.nabd.nativeapp.data.passwordHash
 import app.nabd.nativeapp.ui.*
@@ -54,6 +55,12 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Before anything else: the stage marks and the crash recorder, so a slow
+        // start and a closing app leave something to read instead of a feeling.
+        Diagnostics.install(applicationContext)
+        Diagnostics.mark("activity")
+        // Frame timings, so a janky screen is a number in the diagnostics report.
+        runCatching { Diagnostics.frames(window) }
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         // Fixed, non-secret native known-answer proof. Never reads live accounts.
         lifecycleScope.launch(Dispatchers.IO) {
@@ -68,7 +75,7 @@ class MainActivity : ComponentActivity() {
             SideEffect {
                 if (!firstFrame) {
                     firstFrame = true
-                    if (BuildConfig.DEBUG) android.util.Log.i("NabdStart", android.os.SystemClock.elapsedRealtime().toString() + " ms · first frame")
+                    Diagnostics.mark("first_frame")
                 }
             }
             val updates by vm.updates.collectAsStateWithLifecycle()

@@ -97,6 +97,7 @@ private data class RosterState(val title: String, val personId: String?, val kin
     // every nested screen, sheet and overlay is cleared first, so no back
     // presses are ever needed and the switch is immediate and smooth.
     val goToTab: (String) -> Unit = { next ->
+        app.nabd.nativeapp.data.Diagnostics.screen(next)
         storyOwner = null; adminOpen = false; profileId = null; threadId = null; chatList = false
         commentPost = null; reactors = null; commentReactors = null; roster = null; settingsOpen = false; credentials = false
         accountsOpen = false; composer = false; editing = false; storyComposer = false; reelComposer = false
@@ -147,12 +148,16 @@ private data class RosterState(val title: String, val personId: String?, val kin
     }
     Box(Modifier.fillMaxSize()) {
     Scaffold(containerColor = Canvas,
-        topBar = { if (tab != "reels") HomeHeader(state.busy, state.error, searching, search, { search=it }, { searching=!searching }, { composer=true },
-            { if (chatList) chatList = false else { goToTab("home"); chatList = true } }, vm::refresh,
-            alerts = snapshot?.notifications?.count { !it.read } ?: 0, onAlerts = { goToTab("alerts") },
-            updateAvailable = updates.release != null, onUpdateBadge = vm::downloadUpdateNow,
-            onLogoTap = { rootHearts = rootHearts + heartBurst(System.nanoTime(), logoPos[0], down = true) },
-            onLogoPosition = { logoPos[0] = it }) },
+        topBar = { androidx.compose.foundation.layout.Column {
+            if (tab != "reels") HomeHeader(state.busy, state.error, searching, search, { search=it }, { searching=!searching }, { composer=true },
+                { if (chatList) chatList = false else { goToTab("home"); chatList = true } }, vm::refresh,
+                alerts = snapshot?.notifications?.count { !it.read } ?: 0, onAlerts = { goToTab("alerts") },
+                updateAvailable = updates.release != null, onUpdateBadge = vm::downloadUpdateNow,
+                onLogoTap = { rootHearts = rootHearts + heartBurst(System.nanoTime(), logoPos[0], down = true) },
+                onLogoPosition = { logoPos[0] = it })
+            // The last crash, when there was one, where it can be copied and sent.
+            CrashNote()
+        } },
         bottomBar = { HomeDock(tab, goToTab) }
         ) { padding ->
         if (snapshot == null && tab == "me") ProfileShimmer(Modifier.padding(padding))
@@ -278,7 +283,7 @@ private data class RosterState(val title: String, val personId: String?, val kin
                             canDeleteAny = app.nabd.nativeapp.data.isAdminHandle(snapshot.me.username), isOnline = true,
                             onHeartBurst = burstHearts)
                         "reels" -> ReelsScreen(snapshot.me, snapshot.reels, state.discovery, snapshot.reelPulses, snapshot.reelComments, snapshot.myReelPulses,
-                            state.busy, !state.discoveryReady, Modifier.padding(top = padding.calculateTopPadding()),
+                            state.busy, state.reelLoading || !state.discoveryReady, Modifier.padding(top = padding.calculateTopPadding()),
                             error = state.discoveryError,
                             query = state.reelQuery, note = state.reelSearchNote, searching = state.reelSearching,
                             onSearch = vm::searchReels, onClearSearch = vm::clearReelSearch,

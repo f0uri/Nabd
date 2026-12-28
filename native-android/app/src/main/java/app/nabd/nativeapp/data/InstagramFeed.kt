@@ -132,10 +132,15 @@ class InstagramFeed(
         /** The lsd token as the page carries it. */
         private val LSD = Regex("\"LSD\",\\[\\],\\{\"token\":\"([^\"]+)\"")
 
+        /**
+         * A bounded budget: a phone on a slow network must see the failure in
+         * seconds, not sit in a two-minute load. Eight to connect, twelve to read,
+         * eighteen for the whole call, and one retry at most on a rebuilt session.
+         */
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .callTimeout(45, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .callTimeout(18, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
 
@@ -262,7 +267,7 @@ class InstagramFeed(
         val html = get(base.trimEnd('/') + "/popular/") ?: return@paced null
         val lsd = LSD.find(html)?.groupValues?.get(1) ?: return@paced null
         val csrf = cookies.value("csrftoken") ?: return@paced null
-        Session(csrf, lsd).also { guest = it }
+        Session(csrf, lsd).also { guest = it; Diagnostics.mark("ig_session") }
     }
 
     private suspend fun session(): Session? = guest ?: refresh()

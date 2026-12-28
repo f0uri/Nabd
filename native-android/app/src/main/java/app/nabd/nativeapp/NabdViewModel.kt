@@ -18,6 +18,8 @@ import java.io.File
 
 data class AppState(val starting: Boolean = true, val signedIn: Boolean = false, val busy: Boolean = false, val snapshot: Snapshot? = null, val error: String? = null, val welcomeProvider: String? = null, val stories: List<LocalStory> = emptyList(), val dismissed: Set<String> = emptySet(), val seen: Set<String> = emptySet(), val refreshing: Boolean = false,
     val discovery: List<TikTokClip> = emptyList(), val discoveryReady: Boolean = false, val suggestOfficial: Boolean = false,
+    /** الريلزات كتحمل دابا: القشرة كترسم نيشان والسبينر كيدور داخل الفيد، ماشي شاشة خاوية. */
+    val reelLoading: Boolean = false,
     /** The Arabic line of a reels source that refused or went quiet, or null while it answers. */
     val discoveryError: String? = null,
     /** The hashtag he searched the reels for, or null while the rotation feeds the tab. */
@@ -73,10 +75,8 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
     private var download: Job? = null
     private var checking: Job? = null
     private var installing: Job? = null
-    /** Debug-only startup marks, so a slow launch is measured instead of felt. */
-    private fun mark(stage: String) {
-        if (BuildConfig.DEBUG) android.util.Log.i("NabdStart", android.os.SystemClock.elapsedRealtime().toString() + " ms · " + stage)
-    }
+    /** Stage marks, so a slow launch or a slow feed is measured instead of felt. */
+    private fun mark(stage: String) = Diagnostics.mark(stage)
     init {
         viewModelScope.launch {
             mark("init")
@@ -816,6 +816,12 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
     private val tagIds = HashMap<String, String>(TikTokTags.IDS)
     private var tagTurn = 0
     private var reelsBusy = false
+    /** A clip that died in a row: a dead source must not spin the feed forever. */
+    private var deadRun = 0
+    private var lastFillAt = 0L
+    private var firstClipMarked = false
+    /** One fill is bounded: a slow source reports itself instead of holding the tab. */
+    private val fillBudgetMs = 20_000L
     /** The tab's memory across launches: what it showed, and where each hashtag got to. */
     private var reelStateLoaded = false
 
@@ -825,6 +831,9 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
         // come back: the tab keeps moving forward through the tags instead.
         if (refresh) state.update { it.copy(discoveryError = null) }
         else if (state.value.discovery.isNotEmpty()) return@launch
+        // The shell draws at once: the tab never waits on the network to look like a tab.
+        state.update { it.copy(discoveryReady = true, reelLoading = true) }
+        mark("feed_open")
         fillReels()
     } }
 
@@ -839,7 +848,7 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
         if (reelsBusy) return@launch
         if (REELS_SOURCE == ReelsSource.INSTAGRAM) { searchInstagram(term); return@launch }
         reelsBusy = true
-        state.update { it.copy(reelSearching = true, reelSearchNote = null) }
+        state.update { it.copy(reelSearching = true, reelSearchNote = null, reelLoading = true) }
         try {
             loadReelState()
             val id = tikTokFeed.resolve(term, exact = true)
@@ -872,6 +881,16 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
         trimShown()
         state.update { current -> current.copy(discovery = current.discovery.filterNot { it.id == clipId }) }
         saveReelState()
+        // A run of dead clips is the source, not the clips: keep pulling a bounded number
+        // of times, then say it, instead of refilling without end.
+        deadRun += 1
+        if (deadRun > DEAD_RUN_LIMIT) {
+            mark("dead_run_stop")
+            state.update { it.copy(reelLoading = false, discoveryError = "المقاطع ما كايتشغلوش دابا. عاود المحاولة.") }
+            return@launch
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastFillAt < REFILL_GAP_MS) return@launch
         if (!reelsBusy) fillReels()
     } }
 
@@ -896,16 +915,35 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
     /** One page into the tab, whoever asked for it. */
     private suspend fun fillOnce() {
         loadReelState()
-        val page = nextPage()
+        // An exception that escapes a viewModelScope launch reaches the default handler
+        // and takes the process down; a page that goes wrong becomes a state instead.
+        val page = try {
+            nextPage()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            mark("feed_error " + e.javaClass.simpleName)
+            FeedPage(emptyList(), "تعذر جلب المقاطع دابا. عاود المحاولة.")
+        }
+        if (page.clips.isNotEmpty()) { deadRun = 0; if (!firstClipMarked) { firstClipMarked = true; mark("first_clip") } }
+        mark("feed_page " + page.clips.size + (page.error?.let { " · error" } ?: ""))
         state.update { current ->
-            if (page.clips.isEmpty()) current.copy(discoveryReady = true,
+            if (page.clips.isEmpty()) current.copy(discoveryReady = true, reelLoading = false,
                 discoveryError = if (current.discovery.isEmpty()) page.error else current.discoveryError)
-            else current.copy(discovery = current.discovery + page.clips, discoveryReady = true, discoveryError = null)
+            else current.copy(discovery = current.discovery + page.clips, discoveryReady = true, reelLoading = false, discoveryError = null)
         }
     }
 
     /** A page of clips, with the Arabic line of whatever went wrong instead of clips. */
     private data class FeedPage(val clips: List<TikTokClip>, val error: String? = null)
+
+    private companion object {
+        /** A clip that died: how many in a row before the tab says the source is the problem. */
+        const val DEAD_RUN_LIMIT = 4
+
+        /** Two refills never closer than this, so a dead source cannot spin the feed. */
+        const val REFILL_GAP_MS = 1_500L
+    }
 
     /** A page from whichever source this build runs on. */
     private suspend fun nextPage(): FeedPage = when (REELS_SOURCE) {
@@ -926,7 +964,10 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
         val names = if (query != null) listOf(query) else InstagramTopics.NAMES
         var trouble: InstagramTrouble? = null
         var answeredEmpty = false
+        var timedOut = false
+        val until = System.currentTimeMillis() + fillBudgetMs
         for (attempt in names.indices) {
+            if (System.currentTimeMillis() > until) { timedOut = true; break }
             val name = if (query != null) query else names[igTurn % names.size]
             if (query == null) igTurn += 1
             val page = instagramPageFor(name)
@@ -934,7 +975,9 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
             if (page.clips.isNotEmpty()) return FeedPage(page.clips)
             answeredEmpty = true
         }
+        lastFillAt = System.currentTimeMillis()
         saveReelState()
+        if (timedOut && trouble == null) { mark("ig_slow"); return FeedPage(emptyList(), "إنستغرام بطيء دابا. عاود المحاولة.") }
         // A source that failed is the reason, even when some topics were only empty.
         if (trouble != null) return FeedPage(emptyList(), instagramTroubleMessage(trouble))
         if (query != null) return FeedPage(emptyList(), "ما لقيناش مقاطع فـ«$query» دابا.")
@@ -945,6 +988,7 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun instagramPageFor(topic: String): InstagramPage {
         val cursor = igCursors[topic].orEmpty()
         val page = instagramFeed.posts(topic, cursor)
+        mark("ig_page " + topic + " " + page.clips.size + " " + (page.trouble?.name ?: "ok"))
         if (page.trouble != null) return page
         // A topic that still has more keeps its cursor; one that ran out starts again later.
         if (page.hasMore && page.cursor.isNotEmpty() && page.cursor != cursor) igCursors[topic] = page.cursor
@@ -972,7 +1016,7 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         reelsBusy = true
-        state.update { it.copy(reelSearching = true, reelSearchNote = null) }
+        state.update { it.copy(reelSearching = true, reelSearchNote = null, reelLoading = true) }
         try {
             loadReelState()
             state.update { it.copy(reelQuery = topic, reelSearching = false, reelSearchNote = null,
