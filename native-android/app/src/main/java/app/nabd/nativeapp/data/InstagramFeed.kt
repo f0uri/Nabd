@@ -213,6 +213,13 @@ class InstagramFeed(
         fun value(name: String): String? = kept[name]?.value
     }
 
+    /**
+     * The client that carries this session's cookies. The jar has to be attached
+     * to the client that makes the calls: without it the csrftoken the page hands
+     * out is never kept, and every call comes back without a session.
+     */
+    private val http = client.newBuilder().cookieJar(cookies).build()
+
     private val gate = Mutex()
     private var lastAt = 0L
     @Volatile private var guest: Session? = null
@@ -235,7 +242,7 @@ class InstagramFeed(
 
     private suspend fun get(url: String): String? = withContext(Dispatchers.IO) {
         runCatching {
-            client.newCall(
+            http.newCall(
                 Request.Builder()
                     .url(url)
                     .header("User-Agent", UA)
@@ -284,7 +291,7 @@ class InstagramFeed(
         val answer = paced {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    client.newCall(
+                    http.newCall(
                         Request.Builder()
                             .url(base.trimEnd('/') + "/api/graphql")
                             .header("User-Agent", UA)
