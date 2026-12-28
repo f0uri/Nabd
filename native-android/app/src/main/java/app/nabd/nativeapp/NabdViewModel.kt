@@ -854,6 +854,20 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
         }
     } }
 
+    /**
+     * A clip that will not play is taken out of the tab and one more page is pulled,
+     * so a dead entry never sits at the top of the feed. It stays in the seen list:
+     * nothing puts it back.
+     */
+    fun dropReel(clipId: String) { viewModelScope.launch {
+        if (clipId.isBlank()) return@launch
+        shownClips.add(clipId)
+        trimShown()
+        state.update { current -> current.copy(discovery = current.discovery.filterNot { it.id == clipId }) }
+        saveReelState()
+        if (!reelsBusy) fillReels()
+    } }
+
     /** Back to the rotation, which carries on from where it had got to. */
     fun clearReelSearch() { viewModelScope.launch {
         state.update { it.copy(reelQuery = null, reelSearchNote = null, discovery = emptyList(), discoveryReady = false, discoveryError = null) }

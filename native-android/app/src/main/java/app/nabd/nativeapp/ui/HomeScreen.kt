@@ -284,9 +284,8 @@ private data class RosterState(val title: String, val personId: String?, val kin
                             onSearch = vm::searchReels, onClearSearch = vm::clearReelSearch,
                             onPulse = vm::pulseReel, onComment = { reel, text -> vm.commentReel(reel, text) },
                             onShare = { reel -> reelToForward = reel },
-                            onFollow = { person -> vm.followUser(person, !person.following) }, onProfile = { profileId = it.id },
                             onPublish = { reelComposer = true }, onRefresh = { vm.loadDiscovery(true); vm.refresh() },
-                            onMore = vm::loadMoreReels)
+                            onMore = vm::loadMoreReels, onDropClip = vm::dropReel)
                         "alerts" -> AlertsScreen(snapshot, state.busy, Modifier.padding(padding), onRead = vm::readNotifications, onOpen = { commentPost = it },
                             onChat = { threadId = it }, onProfile = { profileId = it.id })
                         else -> FeedContent(snapshot, state.stories, state.busy, filter, search, Modifier.padding(padding),
