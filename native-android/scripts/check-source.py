@@ -13,7 +13,9 @@ for forbidden in ('ReactActivity','ReactNativeHost','AuthMascot','window.open','
     assert forbidden not in code, 'Legacy runtime, mascot or sample redirect introduced'
 # The official Instagram embed is the one WebView of the app and it lives in ui/Reels.kt only.
 webviews = [p for p in (root/'app/src/main/java').rglob('*.kt') if 'android.webkit.WebView' in p.read_text()]
-assert all(p.name == 'Reels.kt' for p in webviews), 'WebView is only allowed inside the Instagram embed player'
+# Two WebViews, both named: the Instagram embed player, and the one-time Pinterest
+# sign-in sheet. A third one has to be argued for here, not slipped in.
+assert all(p.name in ('Reels.kt', 'PinSignIn.kt') for p in webviews), 'A WebView was added outside the two named screens'
 reels = root/'app/src/main/java/app/nabd/nativeapp/ui/Reels.kt'
 assert 'instagram.com/reel/' in (root/'app/src/main/java/app/nabd/nativeapp/data/Reels.kt').read_text(), 'Instagram embed url missing'
 assert 'reelEmbedUrl(ref.id)' in reels.read_text(), 'The player must load the official Instagram embed'

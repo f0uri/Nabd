@@ -40,6 +40,10 @@ data class AppState(val starting: Boolean = true, val signedIn: Boolean = false,
     val pinsError: String? = null,
     /** كلمات بينترست اللي كيدور عليها الفيد، وواش كل وحدة داخلة. */
     val pinKeywords: List<PinKeyword> = emptyList(),
+    /** داخل بيدو فبينترست: الجلسة محفوظة مشفرة فهاد التليفون. */
+    val pinSignedIn: Boolean = false,
+    /** الجلسة ما بقاتش صالحة، ولا المصدر طلب تسجيل دخول. */
+    val pinSessionNote: String? = null,
     /** الصور اللي تحمّلو فهاد الجلسة. */
     val savedPins: Set<String> = emptySet())
 data class UpdateState(val release: ApkRelease? = null, val visible: Boolean = false, val phase: String = "idle", val received: Long = 0, val total: Long = 0, val file: File? = null, val error: String? = null)
@@ -53,6 +57,8 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
     private val serverSession = ServerSession(application, namespace)
     private val pinFeed = PinFeed()
     private val pinKeywordStore = PinKeywordStore(application)
+    /** جلسة بينترست: مشفرة، فهاد التليفون، وما كتخرجش منو. */
+    private val pinSession = PinSession(application, namespace)
     /** الكلمة اللي كتدور عليها الصور دابا. */
     private var pinTurn = 0
     private val transport = TelegramTransport(BuildConfig.TELEGRAM_TOKEN, BuildConfig.TELEGRAM_CHAT)
@@ -108,7 +114,10 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
                 state.update { it.copy(dismissed = seen, seen = watched) }
                 mark("announcements")
             }
-            if (token != null) { loadPinKeywords(); refresh(); loadDiscovery(); loadPins() }
+            if (token != null) {
+                state.update { it.copy(pinSignedIn = pinSession.signedIn) }
+                loadPinKeywords(); refresh(); loadDiscovery(); loadPins()
+            }
             else launch { accountState.value = withContext(Dispatchers.IO) { book.read() } }
             launch { delay(4000); checkUpdates(false) }
         }
@@ -491,10 +500,20 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
         pinsJob = viewModelScope.launch {
             state.update { it.copy(pinsBusy = true) }
             try {
+                // الجلسة الأول: الرئيسية ديال بينترست. إلا ما كانتش، الكلمات.
+                val cookie = pinSession.cookie
                 val words = activePinKeywords(state.value.pinKeywords)
                 val word = words[pinTurn % words.size]
                 pinTurn += 1
-                val page = pinFeed.search(word)
+                val page = if (cookie != null) {
+                    val home = pinFeed.homeFeed(cookie)
+                    if (home.trouble == PinTrouble.SESSION) {
+                        // الجلسة طاحت: ما كنعاودوش نحاولو بالعشى، كنقولوها ونرجعو للكلمات.
+                        mark("pin_session_lost")
+                        state.update { it.copy(pinSessionNote = pinTroubleMessage(PinTrouble.SESSION)) }
+                        pinFeed.search(word)
+                    } else home
+                } else pinFeed.search(word)
                 val trouble = page.trouble
                 if (trouble != null) {
                     mark("pin_trouble " + trouble.name)
@@ -513,6 +532,41 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 state.update { it.copy(pinsBusy = false) }
             }
+        }
+    }
+
+    /** تسجيل الدخول كمل فـ WebView: الكوكيز كتتحفظ مشفرة، والفيد كيبدا منها نيشان. */
+    fun savePinSession(cookie: String) {
+        if (cookie.isBlank()) return
+        pinSession.cookie = cookie
+        state.update { it.copy(pinSignedIn = true, pinSessionNote = null, pins = emptyList(), pinsError = null) }
+        pinTurn = 0
+        loadPins()
+    }
+
+    /** الخروج: الجلسة كتتحيد من التليفون، والفيد كيرجع للكلمات. */
+    fun pinSignOut() {
+        pinSession.clear()
+        state.update { it.copy(pinSignedIn = false, pinSessionNote = null, pins = emptyList(), pinsError = null) }
+        pinTurn = 0
+        loadPins()
+    }
+
+    /**
+     * صور مشابهة لصورة: كتتزاد فالمعرض من بعد الضغطة، بالجلسة.
+     * بلا جلسة ما كاين حتى شي حاجة: المعرض كيبقى على اللي عندو.
+     */
+    fun loadRelatedPins(pinId: String) {
+        val cookie = pinSession.cookie ?: return
+        viewModelScope.launch {
+            val page = pinFeed.related(cookie, pinId)
+            if (page.trouble == PinTrouble.SESSION) {
+                mark("pin_session_lost")
+                state.update { it.copy(pinSessionNote = pinTroubleMessage(PinTrouble.SESSION)) }
+                return@launch
+            }
+            if (page.pins.isEmpty()) return@launch
+            state.update { current -> current.copy(pins = (current.pins + page.pins).distinctBy { it.id }) }
         }
     }
 

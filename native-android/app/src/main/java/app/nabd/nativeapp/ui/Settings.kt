@@ -195,7 +195,8 @@ private fun deviceAgo(at: Long): String {
     onBack: () -> Unit, onSettings: (UserSettings) -> Unit, onBlock: (Person, Boolean) -> Unit, onLogoutDevice: (String) -> Unit,
     onLogoutAll: () -> Unit, onDeactivate: (String) -> Unit, onDelete: (String) -> Unit, onLogout: () -> Unit,
     onCredentials: (String, String?, String?) -> Unit, onProfile: () -> Unit, onReport: (String) -> Unit, onContact: () -> Unit,
-    ) {
+    pinSignedIn: Boolean = false, pinSessionNote: String? = null,
+    onPinSignIn: () -> Unit = {}, onPinSignOut: () -> Unit = {}) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.ROOT) }
     var query by rememberSaveable { mutableStateOf("") }
     var field by rememberSaveable { mutableStateOf("") }
@@ -307,7 +308,19 @@ private fun deviceAgo(at: Long): String {
                 }
                 SettingsPage.ACCOUNT -> {
                     item { SettingsSection { account.forEach { SettingsRow(it) } } }
-
+                    // بينترست: دخول مرة وحدة فصفحة بينترست نفسها، والجلسة كتبقى فهاد التليفون.
+                    item { SettingsSection("بينترست") {
+                        SettingsRow(Entry(
+                            title = if (pinSignedIn) "بينترست داخل" else "الدخول لبينترست",
+                            hint = pinSessionNote ?: if (pinSignedIn) "الصور كتجي من الرئيسية ديال حسابك."
+                                else "مرة وحدة، باش الصور واللي مشابه ليها يبانو فالفيد.",
+                            icon = Icons.Outlined.Search, tint = SettingsCyan), testTag = "settings-pinterest",
+                            trailing = {
+                                PillButton(if (pinSignedIn) "خروج" else "دخول",
+                                    { if (pinSignedIn) onPinSignOut() else onPinSignIn() },
+                                    brush = null, height = 34.dp, fontSize = 12)
+                            })
+                    } }
                 }
                 SettingsPage.SECURITY -> item { SettingsSection {
                     ToggleRow("تنبيهات تسجيل الدخول", "إلا تسجّل حسابك من جهاز ما كنعرفوش", Icons.Outlined.Security, SettingsCyan, settings.loginAlerts, "toggle-alerts") { save(settings.copy(loginAlerts = it)) }

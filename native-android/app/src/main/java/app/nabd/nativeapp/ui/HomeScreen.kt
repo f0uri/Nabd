@@ -124,6 +124,8 @@ private data class RosterState(val title: String, val personId: String?, val kin
     var pinViewer by remember { mutableStateOf<String?>(null) }
     /** شاشة كلمات بينترست: من الفيد نيشان. */
     var pinKeywordsOpen by remember { mutableStateOf(false) }
+    /** الدخول لبينترست: من الإعدادات، مرة وحدة. */
+    var pinSignInOpen by remember { mutableStateOf(false) }
     val invite: () -> Unit = {
         val code = snapshot?.me?.inviteCode.orEmpty()
         clipboard.setText(AnnotatedString(inviteLink(code)))
@@ -307,7 +309,7 @@ private data class RosterState(val title: String, val personId: String?, val kin
                             onEditPost={ editingPost=it }, canDeleteAny=app.nabd.nativeapp.data.isAdminHandle(snapshot.me.username),
                             pins=state.pins, savedPins=state.savedPins, pinsError=state.pinsError,
                             // الضغطة على صورة كتحل المعرض داخل التطبيق، ماشي بينترست.
-                            onOpenPin={ pin -> pinViewer = pin.id },
+                            onOpenPin={ pin -> vm.loadRelatedPins(pin.id); pinViewer = pin.id },
                             onDownloadPin={ pin -> vm.downloadPin(pin) },
                             pinsMore=state.pinsMore, pinsBusy=state.pinsBusy, onMorePins=vm::loadMorePins,
                             onPinKeywords={ pinKeywordsOpen = true })
@@ -351,6 +353,7 @@ private data class RosterState(val title: String, val personId: String?, val kin
     if (storyComposer) StoryCreator(state.busy, state.error, close = { storyComposer = false }, publish = { text, image, color -> vm.addStory(text, image, color) { storyComposer = false } })
     if (credentials) CredentialsDialog(state.busy, state.error, { credentials = false }) { current, newPassword, email -> vm.credentials(current, newPassword, email) { credentials = false } }
     if (viewer != null) ImageViewer(viewer!!) { viewer = null }
+    if (pinSignInOpen) PinSignInSheet(onSignedIn = { cookie -> vm.savePinSession(cookie) }, onClose = { pinSignInOpen = false })
     if (pinKeywordsOpen) PinKeywordsScreen(state.pinKeywords, state.pinsBusy,
         onAdd = { vm.addPinKeyword(it) }, onRemove = { vm.removePinKeyword(it) }, onToggle = { vm.togglePinKeyword(it) },
         onClose = { pinKeywordsOpen = false })
@@ -379,6 +382,8 @@ private data class RosterState(val title: String, val personId: String?, val kin
             onLogout = { settingsOpen = false; vm.logout() },
             onCredentials = { current, newPassword, email -> vm.credentials(current, newPassword, email) { settingsOpen = false } },
             onProfile = { editing = true },
+            pinSignedIn = state.pinSignedIn, pinSessionNote = state.pinSessionNote,
+            onPinSignIn = { pinSignInOpen = true }, onPinSignOut = { vm.pinSignOut() },
             onReport = { text -> official?.let { target -> vm.thread(target) { id ->
                 vm.send(id, "بلاغ من الإعدادات: $text", null, null, 1.0) {
                     settingsOpen = false; android.widget.Toast.makeText(context, "وصل البلاغ", android.widget.Toast.LENGTH_SHORT).show() } } } },

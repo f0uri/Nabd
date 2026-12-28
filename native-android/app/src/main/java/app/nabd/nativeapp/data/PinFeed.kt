@@ -38,7 +38,10 @@ enum class PinTrouble {
     HTTP,
 
     /** جاوب بحاجة ماشي هي اللي كنعرفو. */
-    PAYLOAD
+    PAYLOAD,
+
+    /** الجلسة ما بقاتش صالحة: تسجيل دخول، ولا 401/403، ولا تحقّق. */
+    SESSION
 }
 
 /** جملة بالدارجة، باش المصدر اللي واقف ما يبقاش بلاصة خاوية. */
@@ -46,6 +49,7 @@ fun pinTroubleMessage(trouble: PinTrouble): String = when (trouble) {
     PinTrouble.DEAD -> "ما وصلناش لصور بينترست: ما كاينش اتصال دابا."
     PinTrouble.HTTP -> "بينترست ما جاوبش مزيان، فالصور ما وصلوش دابا."
     PinTrouble.PAYLOAD -> "بينترست ردّ بحاجة ما فهمناهاش، فالصور ما وصلوش دابا."
+    PinTrouble.SESSION -> "جلسة بينترست ما بقاتش صالحة. عاود دخل من الإعدادات."
 }
 
 /** صفحة وحدة: الصور، ولا علاش ما كانوش. */
@@ -116,27 +120,42 @@ class PinFeed(
                 .map { result.optString(it).replace(Regex("\\s+"), " ").trim() }
                 .firstOrNull { it.isNotEmpty() }
                 .orEmpty()
+            val board = result.optJSONObject("board")?.optString("name").orEmpty().replace(Regex("\\s+"), " ").trim()
             return PinItem(
                 id = id,
                 title = title,
                 image = thumb,
                 full = full.ifEmpty { thumb },
                 link = "https://www.pinterest.com/pin/$id/",
-                boardName = word
+                boardName = board.ifEmpty { word }
             )
         }
 
         /**
          * جواب كامل، بحال ما جا. 200 بلا نتائج ماشي غلطة: هي كلمة ما جابتش صور.
+         *
+         * إلا كان الجواب كيطلب تسجيل دخول ولا تحقّق، هادي [PinTrouble.SESSION]،
+         * ماشي «ما كاين حتى صورة»: الجلسة هي اللي خاصها تتصلح.
          */
         fun pageOf(status: Int, body: String, word: String): PinPage {
+            if (status == 401 || status == 403) return PinPage(emptyList(), PinTrouble.SESSION)
             if (status < 200 || status > 299) return PinPage(emptyList(), PinTrouble.HTTP)
+            val lower = body.lowercase()
+            if (lower.contains("challenge") || lower.contains("captcha") || lower.contains("login_required")) {
+                return PinPage(emptyList(), PinTrouble.SESSION)
+            }
             val root = runCatching { JSONObject(body) }.getOrNull()
                 ?: return PinPage(emptyList(), PinTrouble.PAYLOAD)
             val response = root.optJSONObject("resource_response")
                 ?: return PinPage(emptyList(), PinTrouble.PAYLOAD)
-            val results = response.optJSONObject("data")?.optJSONArray("results")
-                ?: return PinPage(emptyList(), PinTrouble.PAYLOAD)
+            if (response.optString("status").equals("failure", true)) return PinPage(emptyList(), PinTrouble.SESSION)
+            // البيانات كتجي مرة لائحة، ومرة داخل «results»، ومرة داخل «pins»: كنسلكو الثلاثة.
+            val data = response.opt("data")
+            val results = when {
+                data is org.json.JSONArray -> data
+                data is JSONObject -> data.optJSONArray("results") ?: data.optJSONArray("pins")
+                else -> null
+            } ?: return PinPage(emptyList(), PinTrouble.PAYLOAD)
             val pins = ArrayList<PinItem>(results.length())
             val ids = HashSet<String>()
             for (index in 0 until results.length()) {
@@ -155,6 +174,52 @@ class PinFeed(
         if (wait > 0) delay(wait)
         lastAt = clock()
         work()
+    }
+
+    /** طلب واحد بالجلسة: نفس الشكل ديال الموقع، بلا أي مفتاح. */
+    private suspend fun ask(cookie: String, path: String, data: String, referer: String): Pair<Int, String>? = paced {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                client.newCall(
+                    Request.Builder()
+                        .url(base.trimEnd('/') + path + "?source_url=" + URLEncoder.encode(referer, "UTF-8") +
+                            "&data=" + URLEncoder.encode(data, "UTF-8"))
+                        .header("User-Agent", UA)
+                        .header("X-Pinterest-PWS-Handler", HANDLER)
+                        .header("X-Requested-With", "XMLHttpRequest")
+                        .header("Accept", "application/json")
+                        .header("Accept-Language", "ar,en;q=0.9")
+                        .header("Cookie", cookie)
+                        .build()
+                ).execute().use { response -> response.code to response.body?.string().orEmpty() }
+            }.getOrNull()
+        }
+    }
+
+    /**
+     * الصفحة الرئيسية ديال بينترست بالجلسة: نفس المورد اللي كيطلبو الموقع.
+     * ما كاين حتى تخمين: إلا المورد تبدل ولا الجلسة طاحت، الحالة كتقول داكشي.
+     */
+    suspend fun homeFeed(cookie: String, bookmark: String? = null): PinPage {
+        val options = JSONObject()
+            .put("bookmarks", if (bookmark.isNullOrBlank()) org.json.JSONArray() else org.json.JSONArray().put(bookmark))
+            .put("field_set_key", "homefeed")
+        val data = JSONObject().put("options", options).put("context", JSONObject()).toString()
+        val answer = ask(cookie, "/resource/UserHomefeedResource/get/", data, "/")
+            ?: return PinPage(emptyList(), PinTrouble.DEAD)
+        return pageOf(answer.first, answer.second, "الرئيسية")
+    }
+
+    /** صور مشابهة لصورة: كتزيد فالمعرض من بعد الضغطة. */
+    suspend fun related(cookie: String, pinId: String): PinPage {
+        val options = JSONObject()
+            .put("pin_id", pinId)
+            .put("page_size", 25)
+            .put("bookmarks", org.json.JSONArray())
+        val data = JSONObject().put("options", options).put("context", JSONObject()).toString()
+        val answer = ask(cookie, "/resource/RelatedPinsResource/get/", data, "/pin/" + pinId + "/")
+            ?: return PinPage(emptyList(), PinTrouble.DEAD)
+        return pageOf(answer.first, answer.second, "مشابهة")
     }
 
     /** صور كلمة وحدة. */
