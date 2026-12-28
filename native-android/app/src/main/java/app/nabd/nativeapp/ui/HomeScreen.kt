@@ -1,5 +1,7 @@
 package app.nabd.nativeapp.ui
 
+import android.content.Intent
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -357,9 +359,23 @@ private data class RosterState(val title: String, val personId: String?, val kin
     if (pinKeywordsOpen) PinKeywordsScreen(state.pinKeywords, state.pinsBusy,
         onAdd = { vm.addPinKeyword(it) }, onRemove = { vm.removePinKeyword(it) }, onToggle = { vm.togglePinKeyword(it) },
         onClose = { pinKeywordsOpen = false })
-    val openPin = pinViewer
-    if (openPin != null && state.pins.isNotEmpty()) PinViewer(state.pins, openPin, state.savedPins,
-        onDownload = { pin -> vm.downloadPin(pin) }, onClose = { pinViewer = null })
+    // تفاصيل الصورة: هيرو، حفظ، تحميل، مشاركة، وصور مشابهة كتزيد من الضغطة.
+    val openPin = pinViewer?.let { id -> state.pins.firstOrNull { it.id == id } }
+    if (openPin != null) PinDetailScreen(openPin, openPin.id in state.savedPins, state.pins,
+        onSave = { vm.savePin(openPin) },
+        onDownload = { vm.downloadPin(openPin) },
+        onShare = {
+            scope.launch {
+                try {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, openPin.link)
+                    context.startActivity(Intent.createChooser(send, "مشاركة الصورة"))
+                } catch (_: Exception) {
+                    android.widget.Toast.makeText(context, "تعذّر فتح المشاركة", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        },
+        onOpen = { other -> pinViewer = other.id; vm.loadRelatedPins(other.id) },
+        onClose = { pinViewer = null })
     val boostTarget = snapshot?.posts?.find { it.id == boostId }
     if (boostTarget != null && snapshot != null) BoostDialog(boostTarget, snapshot.me.points, app.nabd.nativeapp.data.BOOST_COST, state.busy,
         close = { boostId = null }, confirm = { vm.boost(boostTarget); boostId = null })

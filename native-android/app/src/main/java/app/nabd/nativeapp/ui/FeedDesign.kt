@@ -17,6 +17,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -232,14 +236,14 @@ private fun DrawPathPoints(width: Float, height: Float): Path = Path().also { pa
     val posts = remember(snapshot.posts, filter, search) { snapshot.posts.filter { p ->
         (filter != "friends" || p.author.friend) && (filter != "image" || p.image != null) && (search.isBlank() || p.text.contains(search, true) || p.author.name.contains(search, true))
     } }
-    // الصور مخلطة مع المنشورات: وحدة من Pinterest كل ثلاثة منشورات.
-    // الحساب كامل برّى الـ LazyListScope: تما ما كاينش سياق @Composable.
+    // الإيقاع: منشور كامل العرض، ومن بعدو 8 بلاطات صور. الحساب برّى الـ scope.
     val feed = remember(posts, pins) {
         val merged = ArrayList<Any>()
         var pinIndex = 0
-        posts.forEachIndexed { index, post ->
+        posts.forEach { post ->
             merged += post
-            if ((index + 1) % 3 == 0 && pinIndex < pins.size) merged += pins[pinIndex++]
+            var placed = 0
+            while (placed < 8 && pinIndex < pins.size) { merged += pins[pinIndex++]; placed += 1 }
         }
         while (pinIndex < pins.size) merged += pins[pinIndex++]
         merged
@@ -248,11 +252,13 @@ private fun DrawPathPoints(width: Float, height: Float): Path = Path().also { pa
     val pullState = rememberPullToRefreshState()
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = modifier.fillMaxSize(), state = pullState,
         indicator = { EcgIndicator(refreshing, pullState.distanceFraction) }) {
-        LazyColumn(Modifier.fillMaxSize().testTag("native-feed"), contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item("stories") {
+        LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Fixed(2), modifier = Modifier.fillMaxSize().testTag("native-feed"),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 96.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalItemSpacing = 8.dp) {
+        item(key = "stories", span = StaggeredGridItemSpan.FullLine) {
             StoriesTray(snapshot.stories, snapshot.me, seen, busy, onCreate = onNewStory, onOpen = onStory)
         }
-        item("composer") {
+        item(key = "composer", span = StaggeredGridItemSpan.FullLine) {
             GlassCard(modifier = Modifier.padding(horizontal = 12.dp)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Avatar(snapshot.me, 44)
@@ -266,7 +272,7 @@ private fun DrawPathPoints(width: Float, height: Float): Path = Path().also { pa
                 }
             }
         }
-        item("filters") {
+        item(key = "filters", span = StaggeredGridItemSpan.FullLine) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("all" to "لك", "friends" to "الأصدقاء", "image" to "الصور").forEach { (key, label) ->
@@ -279,7 +285,7 @@ private fun DrawPathPoints(width: Float, height: Float): Path = Path().also { pa
             }
         }
         // المصدر واقف: كلمة بالدارجة فبلاصت الصور، ماشي بلاصة خاوية.
-        if (pinsError != null && pins.isEmpty()) item("pin-error") {
+        if (pinsError != null && pins.isEmpty()) item(key = "pin-error", span = StaggeredGridItemSpan.FullLine) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 GlassCard {
                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
@@ -290,10 +296,10 @@ private fun DrawPathPoints(width: Float, height: Float): Path = Path().also { pa
                 }
             }
         }
-        if (posts.isEmpty()) item { EmptyState(Icons.Outlined.DynamicFeed, "ما كايناش منشورات هنا بعد", "شارك أول لحظة وبداها مع الناس اللي كيعنيو ليك.", modifier = Modifier.padding(horizontal = 12.dp)) {
+        if (posts.isEmpty() && pins.isEmpty()) item(span = StaggeredGridItemSpan.FullLine) { EmptyState(Icons.Outlined.DynamicFeed, "ما كايناش منشورات هنا بعد", "شارك أول لحظة وبداها مع الناس اللي كيعنيو ليك.", modifier = Modifier.padding(horizontal = 12.dp)) {
             PillButton("شارك أول لحظة", onCompose, enabled = true, height = 44.dp, fontSize = 13)
         } }
-        if (announcement != null) item(key = "announcement-${announcement.id}") {
+        if (announcement != null) item(key = "announcement-${announcement.id}", span = StaggeredGridItemSpan.FullLine) {
             GlassCard(modifier = Modifier.padding(horizontal = 12.dp)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     IconPlate(Icons.Outlined.Campaign, size = 38.dp)
@@ -305,16 +311,10 @@ private fun DrawPathPoints(width: Float, height: Float): Path = Path().also { pa
                 }
             }
         }
-        // التصفح: صفحة وحدة فالمرة، ماشي كلشي دفعة وحدة.
-        if (pinsMore && pins.isNotEmpty()) item("pin-more") {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                Text(if (pinsBusy) "جارٍ الجلب…" else "زيد من Pinterest", color = AccentLight, fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable(enabled = !pinsBusy, role = Role.Button, onClick = onMorePins)
-                        .padding(horizontal = 14.dp, vertical = 8.dp).testTag("pin-more"))
-            }
-        }
-        items(feed, key = { if (it is FeedPost) "post:${it.id}" else "pin:${(it as app.nabd.nativeapp.data.PinItem).id}" }) { entry ->
+        // وهو كيحمل: هياكل عظميين فبلاصت البلاطات، ماشي نص «زيد من Pinterest».
+        if (pinsBusy) item(key = "pin-loading", span = StaggeredGridItemSpan.FullLine) { PinSkeletonRow() }
+        items(feed, key = { if (it is FeedPost) "post:${it.id}" else "pin:${(it as app.nabd.nativeapp.data.PinItem).id}" },
+            span = { entry -> if (entry is FeedPost) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane }) { entry ->
             if (entry is FeedPost) {
                 val post = entry
                 val canPin = post.author.id == snapshot.me.id || app.nabd.nativeapp.data.isAdminHandle(snapshot.me.username)
@@ -324,8 +324,8 @@ private fun DrawPathPoints(width: Float, height: Float): Path = Path().also { pa
                     onEdit = { onEditPost(post) }, canDelete = post.author.id == snapshot.me.id || canDeleteAny, onHeartBurst = onHeartBurst)
             } else {
                 val pin = entry as app.nabd.nativeapp.data.PinItem
-                // الضغطة على الصورة ولا على الشعار: كتحل الصورة الأصلية فـ Pinterest.
-                PinCard(pin, pin.id in savedPins, { onOpenPin(pin) }, { onDownloadPin(pin) })
+                // الضغطة كتحل التفاصيل: هيرو، حفظ، تحميل، مشاركة، وصور مشابهة.
+                PinTile(pin, onClick = { onOpenPin(pin) })
             }
         }
     }

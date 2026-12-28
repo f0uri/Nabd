@@ -19,15 +19,24 @@ import java.util.concurrent.TimeUnit
 data class PinItem(
     val id: String,
     val title: String,
-    /** الصورة اللي كتعرض فالفيد: نسخة مصغّرة، ماشي الأصلية. */
+    /** الصورة اللي كتعرض فالفيد: 236x ولا 474x، ماشي الأصلية. */
     val image: String?,
-    /** الأصلية: هي اللي كتتحمّل، وهي اللي كتعرض فالمعرض. */
+    /** الأصلية: هي اللي كتتحمّل، وهي اللي كتعرض فالهيرو. */
     val full: String,
     /** صفحة الصورة فبينترست: المرجع، ماشي وجهة الضغطة. */
     val link: String,
-    /** الكلمة اللي جابت هاد الصورة. */
+    /** اللوحة ولا الكلمة اللي جابت هاد الصورة. */
     val boardName: String,
-)
+    /** المقاس الحقيقي: بلاصة البلاطة كتتحسب منو، باش ما يتنقزش الفيد. */
+    val width: Int = 0,
+    val height: Int = 0,
+    /** اللون الغالب: كيتحط ورا الصورة، فما كاين حتى وميض أبيض. */
+    val color: Long = 0L,
+) {
+    /** نسبة الطول/العرض، ومحدودة باش بلاطة وحدة ما تاخدش الشاشة كاملة. */
+    val ratio: Float
+        get() = if (width > 0 && height > 0) (height.toFloat() / width.toFloat()).coerceIn(0.7f, 1.8f) else 1.25f
+}
 
 /** علاش صفحة بينترست ما جابتش صور. */
 enum class PinTrouble {
@@ -99,6 +108,12 @@ class PinFeed(
             base.trimEnd('/') + "/resource/BaseSearchResource/get/?source_url=%2Fsearch%2Fpins%2F&data=" +
                 URLEncoder.encode(requestData(word), "UTF-8")
 
+        /** لون بينترست (#rrggbb) كرقم، ولا 0 إلا ما كانش. */
+        fun colorOf(raw: String?): Long = runCatching {
+            val clean = (raw ?: "").trim().removePrefix("#")
+            if (clean.length == 6) clean.toLong(16) or 0xFF000000L else 0L
+        }.getOrDefault(0L)
+
         fun https(url: String?): String = when {
             url.isNullOrBlank() -> ""
             url.startsWith("//") -> "https:$url"
@@ -112,10 +127,15 @@ class PinFeed(
             if (id.isEmpty()) return null
             val images = result.optJSONObject("images") ?: return null
             val full = https(images.optJSONObject("orig")?.optString("url"))
-            val thumb = https(images.optJSONObject("736x")?.optString("url"))
+            // 236x للبلاطة، و474x للهيرو: الطبقات اللي كيعطيها الموقع نفسو.
+            val tile = images.optJSONObject("236x") ?: images.optJSONObject("474x")
+            val thumb = https(tile?.optString("url"))
                 .ifEmpty { https(images.optJSONObject("474x")?.optString("url")) }
+                .ifEmpty { https(images.optJSONObject("736x")?.optString("url")) }
                 .ifEmpty { full }
             if (thumb.isEmpty()) return null
+            val width = tile?.optInt("width") ?: 0
+            val height = tile?.optInt("height") ?: 0
             val title = listOf("title", "grid_title", "description")
                 .map { result.optString(it).replace(Regex("\\s+"), " ").trim() }
                 .firstOrNull { it.isNotEmpty() }
@@ -127,7 +147,10 @@ class PinFeed(
                 image = thumb,
                 full = full.ifEmpty { thumb },
                 link = "https://www.pinterest.com/pin/$id/",
-                boardName = board.ifEmpty { word }
+                boardName = board.ifEmpty { word },
+                width = width,
+                height = height,
+                color = colorOf(result.optString("dominant_color"))
             )
         }
 

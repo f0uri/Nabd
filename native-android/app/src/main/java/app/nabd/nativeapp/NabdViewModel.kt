@@ -57,6 +57,8 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
     private val serverSession = ServerSession(application, namespace)
     private val pinFeed = PinFeed()
     private val pinKeywordStore = PinKeywordStore(application)
+    /** «محفوظاتي»: مجموعة وحدة ضمنية فالتليفون، بلا لوحات. */
+    private val pinSavedStore = PinSavedStore(application)
     /** جلسة بينترست: مشفرة، فهاد التليفون، وما كتخرجش منو. */
     private val pinSession = PinSession(application, namespace)
     /** الكلمة اللي كتدور عليها الصور دابا. */
@@ -115,7 +117,7 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
                 mark("announcements")
             }
             if (token != null) {
-                state.update { it.copy(pinSignedIn = pinSession.signedIn) }
+                state.update { it.copy(pinSignedIn = pinSession.signedIn, savedPins = withContext(Dispatchers.IO) { pinSavedStore.read() }) }
                 loadPinKeywords(); refresh(); loadDiscovery(); loadPins()
             }
             else launch { accountState.value = withContext(Dispatchers.IO) { book.read() } }
@@ -613,6 +615,13 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** حفظ/رفع الحفظ من «محفوظاتي»: معرّف فقط، فالتليفون. */
+    fun savePin(pin: PinItem) {
+        val next = if (pin.id in state.value.savedPins) state.value.savedPins - pin.id else state.value.savedPins + pin.id
+        state.update { it.copy(savedPins = next) }
+        viewModelScope.launch { withContext(Dispatchers.IO) { pinSavedStore.write(next) } }
+    }
+
     /**
      * تحميل الصورة الأصلية للمعرض. ما كتعاودش النشر فنبض، وما كتكتبش فالنسخة.
      */
@@ -626,7 +635,6 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_PICTURES, "Nabd/nabd-" + safe + ".jpg")
             (getApplication<Application>().getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
-            state.update { it.copy(savedPins = it.savedPins + pin.id) }
         } catch (_: Exception) {
         }
     }

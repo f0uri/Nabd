@@ -87,6 +87,7 @@ jobs:
             adb pull /data/local/tmp/nabd-native-update-ui.png native-android/native-update-ui.png
             adb pull /data/local/tmp/native-feed-ui.png native-android/native-feed-ui.png
             adb pull /data/local/tmp/native-feed-large-text.png native-android/native-feed-large-text.png
+            adb pull /data/local/tmp/pin-grid.png native-android/pin-grid.png
       - name: Expose synthetic native feed preview for visual review
         if: always()
         run: |
@@ -102,6 +103,7 @@ jobs:
             native-android/native-update-ui.png
             native-android/native-feed-ui.png
             native-android/native-feed-large-text.png
+            native-android/pin-grid.png
           if-no-files-found: error
       # Candidate only: no production release or automatic replacement until
       # parity and real upgrade/account tests have been explicitly accepted.
