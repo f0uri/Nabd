@@ -314,7 +314,8 @@ private data class RosterState(val title: String, val personId: String?, val kin
                             onOpenPin={ pin -> vm.loadRelatedPins(pin.id); pinViewer = pin.id },
                             onDownloadPin={ pin -> vm.downloadPin(pin) },
                             pinsMore=state.pinsMore, pinsBusy=state.pinsBusy, onMorePins=vm::loadMorePins,
-                            onPinKeywords={ pinKeywordsOpen = true })
+                            onPinKeywords={ pinKeywordsOpen = true },
+                            pinSignedIn = state.pinSignedIn, onPinSignIn = { pinSignInOpen = true })
                     }
                 }
             }

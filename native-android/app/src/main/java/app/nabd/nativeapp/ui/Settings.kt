@@ -235,7 +235,16 @@ private fun deviceAgo(at: Long): String {
     val about = listOf(
         Entry("الشروط", "قواعد استخدام نبض", Icons.Outlined.Policy, Muted, keywords = "شروط terms") { info = "terms" },
         Entry("سياسة الخصوصية", "شنو كنجمعو وشنو ما كنجمعوش", Icons.Outlined.PrivacyTip, Muted, keywords = "خصوصية privacy") { info = "privacy" })
-    val searchable = account + security + privacy + appearance + data + help + about
+    // بينترست: صف باسمها، فجذر الإعدادات وفالبحث، ماشي مخبّي تحت «الحساب».
+    val pinterest = listOf(
+        Entry(
+            title = if (pinSignedIn) "بينترست · داخل" else "بينترست · تسجيل الدخول",
+            hint = pinSessionNote ?: if (pinSignedIn) "صور بينترست واللي مشابه ليها كتجي من حسابك."
+                else "دخول مرة وحدة فصفحة بينترست، باش الصور واللي مشابه ليها يبانو فالفيد.",
+            icon = Icons.Outlined.Search, tint = SettingsCyan, keywords = "بينترست pinterest صور pins",
+            value = if (pinSignedIn) "خروج" else "دخول",
+            go = { if (pinSignedIn) onPinSignOut() else onPinSignIn() }))
+    val searchable = pinterest + account + security + privacy + appearance + data + help + about
 
     Column(Modifier.fillMaxSize().background(Canvas).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -270,6 +279,10 @@ private fun deviceAgo(at: Long): String {
                 SettingsPage.ROOT -> {
                     if (query.isBlank()) {
                         item { Box(Modifier.padding(horizontal = 12.dp)) { AccountCard(me, devices.size) { page = SettingsPage.ACCOUNT } } }
+                        item { SettingsSection("بينترست") {
+                            SettingsRow(pinterest.first(), testTag = "settings-pinterest",
+                                trailing = { PinterestGlyph(size = 18.dp) })
+                        } }
                         item { SettingsSection("الحساب") { account.forEach { SettingsRow(it) } } }
                         item { SettingsSection("الأمان") { security.forEach { SettingsRow(it) } } }
                         item { SettingsSection("الخصوصية") {

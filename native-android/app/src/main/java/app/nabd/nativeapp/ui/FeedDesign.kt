@@ -232,7 +232,8 @@ private fun DrawPathPoints(width: Float, height: Float): Path = Path().also { pa
     pins: List<app.nabd.nativeapp.data.PinItem> = emptyList(), savedPins: Set<String> = emptySet(),
     pinsMore: Boolean = false, pinsBusy: Boolean = false, pinsError: String? = null,
     onMorePins: () -> Unit = {}, onOpenPin: (app.nabd.nativeapp.data.PinItem) -> Unit = {},
-    onDownloadPin: (app.nabd.nativeapp.data.PinItem) -> Unit = {}, onPinKeywords: () -> Unit = {}) {
+    onDownloadPin: (app.nabd.nativeapp.data.PinItem) -> Unit = {}, onPinKeywords: () -> Unit = {},
+    pinSignedIn: Boolean = false, onPinSignIn: () -> Unit = {}) {
     val posts = remember(snapshot.posts, filter, search) { snapshot.posts.filter { p ->
         (filter != "friends" || p.author.friend) && (filter != "image" || p.image != null) && (search.isBlank() || p.text.contains(search, true) || p.author.name.contains(search, true))
     } }
@@ -291,7 +292,12 @@ private fun DrawPathPoints(width: Float, height: Float): Path = Path().also { pa
                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         IconPlate(Icons.Outlined.Image, size = 34.dp)
-                        Text(pinsError, color = Muted, fontSize = 12.5.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(pinsError, color = Muted, fontSize = 12.5.sp, lineHeight = 19.sp)
+                            // بلا جلسة: الطريق للتسجيل من هنا نيشان، ماشي كارت فالفيد.
+                            if (!pinSignedIn) PillButton("دخل لبينترست", onPinSignIn, brush = null,
+                                height = 36.dp, fontSize = 12, testTag = "pin-error-signin")
+                        }
                     }
                 }
             }
