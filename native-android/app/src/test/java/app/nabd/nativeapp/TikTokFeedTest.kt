@@ -56,7 +56,7 @@ class TikTokFeedTest {
         assertEquals("يونس.محسين", clip.author)
         assertEquals("المغرب", clip.theme)
         assertEquals(31, clip.duration)
-        assertEquals("https://p16-common-sign.tiktokcdn-us.com/cover.jpg", clip.cover)
+        assertEquals("https://p16-common-sign.tiktokcdn-us.com/cover.jpg", clip.thumbnail)
         assertEquals("https://v16m-perf.tiktokcdn-us.com/video.mp4", clip.play)
         assertEquals("https://www.tiktok.com/@younes_moroco_you/video/7723342021729045793", clip.url)
     }

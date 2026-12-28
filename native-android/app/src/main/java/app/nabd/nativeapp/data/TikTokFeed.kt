@@ -23,7 +23,7 @@ data class TikTokClip(
     /** The Arabic hashtag this clip came from. */
     val theme: String,
     val author: String,
-    val cover: String,
+    val thumbnail: String,
     val title: String,
     /**
      * The signed CDN url of the file. It expires, so it lives in memory for the
@@ -152,7 +152,7 @@ class TikTokFeed(
                 url = if (handle.isEmpty()) "" else "https://www.tiktok.com/@" + handle + "/video/" + id,
                 theme = theme,
                 author = nickname.ifEmpty { handle }.ifEmpty { "تيك توك" },
-                cover = https(video.optString("cover")),
+                thumbnail = https(video.optString("cover")),
                 title = video.optString("title").replace(Regex("\\s+"), " ").trim(),
                 play = play,
                 duration = seconds
