@@ -9,6 +9,7 @@ else
   adb pull /data/local/tmp/native-feed-ui.png native-feed-ui.png >/dev/null 2>&1 || true
   adb pull /data/local/tmp/native-feed-large-text.png native-feed-large-text.png >/dev/null 2>&1 || true
   adb pull /data/local/tmp/pin-grid.png pin-grid.png >/dev/null 2>&1 || true
+  adb pull /data/local/tmp/pin-grid-post.png pin-grid-post.png >/dev/null 2>&1 || true
   python3 - "$log" <<'PY'
 import pathlib, re, sys, xml.etree.ElementTree as ET
 for path in pathlib.Path('app/build/outputs/androidTest-results').rglob('*.xml'):

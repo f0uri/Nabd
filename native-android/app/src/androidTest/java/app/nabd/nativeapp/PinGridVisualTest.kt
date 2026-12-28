@@ -11,7 +11,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.platform.app.InstrumentationRegistry
 import app.nabd.nativeapp.data.FeedPost
@@ -80,7 +82,6 @@ class PinGridVisualTest {
                 }
             }
         }
-        compose.waitUntil(15000) { compose.onAllNodesWithTag("pin-tile").fetchSemanticsNodes().size >= 4 }
     }
 
     private fun capture(name: String) {
@@ -95,8 +96,13 @@ class PinGridVisualTest {
 
     @Test fun theGridDrawsPinsAndAFullWidthPostAndCapturesTheFrame() {
         render()
-        compose.onAllNodesWithTag("pin-tile")[0].assertIsDisplayed()
+        // The top of the feed: stories, the composer, and the full-width post.
         compose.onNodeWithTag("native-feed").assertIsDisplayed()
+        capture("pin-grid-post.png")
+        // Then the grid itself: the staggered tiles are below the fold on a phone.
+        compose.onNodeWithTag("native-feed").performScrollToNode(hasTestTag("pin-tile"))
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("pin-tile").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithTag("pin-tile")[0].assertIsDisplayed()
         capture("pin-grid.png")
     }
 }
