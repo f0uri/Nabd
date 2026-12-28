@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
@@ -41,33 +41,34 @@ import kotlinx.coroutines.delay
  */
 @Composable internal fun PinSignInSheet(onSignedIn: (String) -> Unit, onClose: () -> Unit) {
     var handed by remember { mutableStateOf(false) }
+    /** بلاصة الراس: الـWebView كيبدا من تحتها، فما كيغطيهاش. */
+    val HEADER_HEIGHT = 64.dp
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(Canvas)) {
-            Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().background(Canvas).padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassCircle(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "رجع", onClose, size = 40.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text("الدخول لبينترست", color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.Black)
-                        Text("مرة وحدة. كندخلو فصفحة بينترست نفسها، والجلسة كتبقى فهاد التليفون مشفرة.",
-                            color = Muted, fontSize = 11.5.sp, lineHeight = 17.sp)
+            // الـWebView كياخد الشاشة بلا الراس: الراس كيتحسب فالمساحة، فالـWebView
+            // ما كيغطيهش (الـWebView كيرسم فوق محتوى Compose إلا كانو فوق بعضهم).
+            AndroidView(
+                modifier = Modifier.fillMaxSize().padding(top = HEADER_HEIGHT).testTag("pin-signin-webview"),
+                factory = { context ->
+                    WebView(context).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.databaseEnabled = true
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        webViewClient = WebViewClient()
+                        loadUrl("https://www.pinterest.com/login/")
                     }
                 }
-                // وزن، ماشي fillMaxSize: الـWebView كان كيغطي الراس وزر الرجوع.
-                AndroidView(
-                    modifier = Modifier.fillMaxWidth().weight(1f).testTag("pin-signin-webview"),
-                    factory = { context ->
-                        WebView(context).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.databaseEnabled = true
-                            CookieManager.getInstance().setAcceptCookie(true)
-                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                            webViewClient = WebViewClient()
-                            loadUrl("https://www.pinterest.com/login/")
-                        }
-                    }
-                )
+            )
+            Row(Modifier.align(Alignment.TopStart).fillMaxWidth().height(HEADER_HEIGHT).background(Canvas)
+                .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassCircle(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "رجع", onClose, size = 40.dp)
+                Column(Modifier.weight(1f)) {
+                    Text("الدخول لبينترست", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                    Text("مرة وحدة. الجلسة كتبقى فهاد التليفون مشفرة.", color = Muted, fontSize = 11.sp, maxLines = 1)
+                }
             }
             // الكوكيز كتتقرى من جرة النظام: ملي كتدخل جلسة، كنعطيوه وكنسدّو.
             LaunchedEffect(Unit) {
