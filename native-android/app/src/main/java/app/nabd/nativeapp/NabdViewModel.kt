@@ -20,6 +20,8 @@ data class AppState(val starting: Boolean = true, val signedIn: Boolean = false,
     val discovery: List<TikTokClip> = emptyList(), val discoveryReady: Boolean = false, val suggestOfficial: Boolean = false,
     /** The Arabic line of a reels source that refused or went quiet, or null while it answers. */
     val discoveryError: String? = null,
+    /** The reels tab's sound: on from the first clip, and it stays however he left it. */
+    val reelSound: Boolean = true,
     /** Local-only follows/reactions of generated people and posts: there is no vault account to write them to. */
     val fakeFollowing: Set<String> = emptySet(), val fakeReactions: Map<String, String> = emptyMap(),
     /** Local-only reactions on generated comments, keyed "postId:commentId". */
@@ -800,6 +802,9 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The finger got near the end of the tab: one more page, never a whole sweep. */
     fun loadMoreReels() { viewModelScope.launch { fillReels() } }
+
+    /** The one sound switch of the reels tab. */
+    fun setReelSound(on: Boolean) = state.update { it.copy(reelSound = on) }
 
     private suspend fun fillReels() {
         if (reelsBusy) return
