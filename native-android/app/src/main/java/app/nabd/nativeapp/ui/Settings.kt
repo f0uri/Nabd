@@ -314,7 +314,8 @@ private fun deviceAgo(at: Long): String {
                             title = if (pinSignedIn) "بينترست داخل" else "الدخول لبينترست",
                             hint = pinSessionNote ?: if (pinSignedIn) "الصور كتجي من الرئيسية ديال حسابك."
                                 else "مرة وحدة، باش الصور واللي مشابه ليها يبانو فالفيد.",
-                            icon = Icons.Outlined.Search, tint = SettingsCyan), testTag = "settings-pinterest",
+                            icon = Icons.Outlined.Search, tint = SettingsCyan,
+                            go = { if (pinSignedIn) onPinSignOut() else onPinSignIn() }), testTag = "settings-pinterest",
                             trailing = {
                                 PillButton(if (pinSignedIn) "خروج" else "دخول",
                                     { if (pinSignedIn) onPinSignOut() else onPinSignIn() },
