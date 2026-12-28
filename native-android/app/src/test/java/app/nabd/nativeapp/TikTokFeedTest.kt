@@ -135,6 +135,17 @@ class TikTokFeedTest {
         assertEquals("28162287", feed().resolve("درب_كازا"))
     }
 
+    @Test fun aSearchTakesOnlyTheHashtagItAskedFor() {
+        val answer = """{"code":0,"data":{"challenge_list":[""" +
+            """{"id":"1616112859455494","cha_name":"مراكش_2026"},"""" +
+            """{"id":"12442982","cha_name":"مراكش"}]}}"""
+        assertEquals("12442982", TikTokFeed.tagOf(answer, "مراكش", exact = true))
+        assertEquals("12442982", TikTokFeed.tagOf(answer, " مراكش ", exact = true))
+        // A word that is not a hashtag is nothing, never the closest one.
+        assertNull(TikTokFeed.tagOf(answer, "طبخ", exact = true))
+        assertEquals("1616112859455494", TikTokFeed.tagOf(answer, "طبخ"))
+    }
+
     @Test fun anEmptyNameCostsNoCall() = runBlocking {
         assertNull(feed().resolve("   #  "))
         assertEquals(0, server.requestCount)

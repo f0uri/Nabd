@@ -32,7 +32,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ModeComment
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -95,6 +97,8 @@ private data class ReelPage(val item: ReelItem, val clip: TikTokClip? = null)
     me: Person, reels: List<ReelItem>, clips: List<TikTokClip>, pulses: Map<String, Int>,
     comments: Map<String, List<ReelComment>>, myPulses: Map<String, String>, busy: Boolean, loading: Boolean,
     modifier: Modifier = Modifier, error: String? = null,
+    query: String? = null, note: String? = null, searching: Boolean = false,
+    onSearch: (String) -> Unit = {}, onClearSearch: () -> Unit = {},
     onPulse: (ReelItem) -> Unit, onComment: (ReelItem, String) -> Unit, onShare: (ReelItem) -> Unit,
     onFollow: (Person) -> Unit, onProfile: (Person) -> Unit, onPublish: () -> Unit, onRefresh: () -> Unit,
     onMore: () -> Unit = {}
@@ -108,6 +112,9 @@ private data class ReelPage(val item: ReelItem, val clip: TikTokClip? = null)
         reels.map { ReelPage(it) } + discovery
     }
     var active by remember { mutableStateOf(true) }
+    var searchOpen by remember { mutableStateOf(false) }
+    // A search that resolved closes its sheet; one that found nothing keeps it open with the reason.
+    LaunchedEffect(query) { if (query != null) searchOpen = false }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val watch = LifecycleEventObserver { _, event ->
@@ -125,8 +132,10 @@ private data class ReelPage(val item: ReelItem, val clip: TikTokClip? = null)
                     error != null -> EmptyState(Icons.Outlined.LocalFireDepartment, "الريلزات ما وصلوش", error,
                         modifier = Modifier.padding(horizontal = 20.dp),
                         action = { PillButton("عاود المحاولة", onRefresh, brush = null, height = 42.dp, fontSize = 13, icon = Icons.Outlined.Refresh) })
-                    else -> EmptyState(Icons.Outlined.LocalFireDepartment, "ما كايناش ريلزات دابا",
-                        "الريلزات اللي كينشروها الناس غيبانو هنا، ومعاهم مقاطع من تيك توك.",
+                    else -> EmptyState(Icons.Outlined.LocalFireDepartment,
+                        if (query != null) "ما كايناش مقاطع فـ«$query»" else "ما كايناش ريلزات دابا",
+                        if (query != null) "جرّب هاشتاغ آخر، ولا رجع للريلزات." else
+                            "الريلزات اللي كينشروها الناس غيبانو هنا، ومعاهم مقاطع من تيك توك.",
                         modifier = Modifier.padding(horizontal = 20.dp))
                 }
             }
@@ -141,10 +150,14 @@ private data class ReelPage(val item: ReelItem, val clip: TikTokClip? = null)
         }
         Row(Modifier.padding(top = 34.dp, start = 14.dp, end = 14.dp).align(Alignment.TopStart),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton("ريلز جديد", onPublish, brush = null, height = 38.dp, fontSize = 12, icon = Icons.Outlined.Add)
+            if (query != null) PillButton(query, onClearSearch, brush = null, height = 38.dp, fontSize = 12, icon = Icons.Outlined.Close)
+            else PillButton("ريلز جديد", onPublish, brush = null, height = 38.dp, fontSize = 12, icon = Icons.Outlined.Add)
             GlassCircle(Icons.Outlined.Refresh, "تحديث الريلزات", onRefresh, enabled = !busy, size = 38.dp)
+            GlassCircle(Icons.Outlined.Search, "بحث فالريلزات", { searchOpen = true }, size = 38.dp)
         }
     }
+    if (searchOpen) ReelSearchSheet(searching, note, query, close = { searchOpen = false },
+        submit = { onSearch(it) }, clear = { onClearSearch(); searchOpen = false })
 }
 
 /**
@@ -337,6 +350,42 @@ private fun soundRequest(listener: AudioManager.OnAudioFocusChangeListener): Aud
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = ImeAction.Send))
                     GlassCircle(Icons.AutoMirrored.Outlined.Send, "إرسال",
                         { if (text.isNotBlank()) { send(text); text = "" } }, enabled = text.isNotBlank(), size = 44.dp, tint = Accent)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Searching the reels: a hashtag, the same source and the same rule as the tab —
+ * nothing that was already shown comes back. The answer to a word that matches
+ * nothing is a line in this sheet, never an empty screen behind it.
+ */
+@Composable private fun ReelSearchSheet(searching: Boolean, note: String?, current: String?, close: () -> Unit,
+    submit: (String) -> Unit, clear: () -> Unit) {
+    var term by remember { mutableStateOf("") }
+    Dialog(onDismissRequest = { if (!searching) close() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(Modifier.fillMaxSize().background(WindowDim), contentAlignment = Alignment.Center) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+                GlassCard(radius = 26.dp) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("بحث فالريلزات", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                        Text("كتب هاشتاغ (بحال: مراكش، كازا، اكسبلور) ونعرضو ليك مقاطعو.",
+                            color = Muted, fontSize = 12.5.sp, lineHeight = 19.sp)
+                        NabdField(term, { term = it }, "الهاشتاغ", Modifier.fillMaxWidth(),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = ImeAction.Search))
+                        if (searching) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Text("جارٍ البحث…", color = Muted, fontSize = 12.sp)
+                        }
+                        if (note != null) Text(note, color = AccentLight, fontSize = 12.sp, lineHeight = 18.sp)
+                        if (current != null && note == null && !searching) Text("كنت كتشوف: «$current»", color = Muted, fontSize = 11.5.sp)
+                        PillButton("بحث", { submit(term) }, modifier = Modifier.fillMaxWidth(),
+                            enabled = term.isNotBlank() && !searching, height = 46.dp, fontSize = 14, icon = Icons.Outlined.Search)
+                        if (current != null) PillButton("رجع للريلزات", { if (!searching) clear() }, modifier = Modifier.fillMaxWidth(),
+                            brush = null, height = 44.dp, fontSize = 13, icon = Icons.Outlined.Close)
+                        PillButton("إغلاق", { if (!searching) close() }, modifier = Modifier.fillMaxWidth(), brush = null, height = 44.dp, fontSize = 13)
+                    }
                 }
             }
         }

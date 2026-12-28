@@ -186,8 +186,12 @@ class TikTokFeed(
             return TikTokPage(clips, data.optLong("cursor", cursor), data.optBoolean("hasMore"), null)
         }
 
-        /** The id of a hashtag name: an exact name wins, otherwise the first the search offers. */
-        fun tagOf(body: String, term: String): String? {
+        /**
+         * The id of a hashtag name. With [exact] only a name that really is the
+         * term counts, which is what a search needs: a word that matches nothing
+         * must say so instead of showing the closest hashtag.
+         */
+        fun tagOf(body: String, term: String, exact: Boolean = false): String? {
             val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
             if (root.optInt("code") != 0) return null
             val list = root.optJSONObject("data")?.optJSONArray("challenge_list") ?: return null
@@ -199,7 +203,7 @@ class TikTokFeed(
                 if (entry.optString("cha_name").trim().equals(term, ignoreCase = true)) return id
                 if (first == null) first = id
             }
-            return first
+            return if (exact) null else first
         }
 
         /** The clips of a page that were never on the tab: no video appears twice in a session. */
@@ -236,13 +240,13 @@ class TikTokFeed(
      * The id behind a hashtag name. A leading # is not his problem, and a name
      * that resolves to nothing comes back as null rather than as an error.
      */
-    suspend fun resolve(term: String): String? {
+    suspend fun resolve(term: String, exact: Boolean = false): String? {
         val clean = term.trim().trimStart('#').trim()
         if (clean.isEmpty()) return null
         val answer = paced { call("$base/challenge/search?keywords=" + URLEncoder.encode(clean, "UTF-8") + "&count=10&cursor=0") }
             ?: return null
         if (answer.first < 200 || answer.first > 299) return null
-        return tagOf(answer.second, clean)
+        return tagOf(answer.second, clean, exact)
     }
 
     /** One hashtag's videos, paged by that hashtag's own cursor. */

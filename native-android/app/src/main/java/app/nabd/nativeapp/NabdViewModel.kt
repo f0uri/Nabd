@@ -20,6 +20,11 @@ data class AppState(val starting: Boolean = true, val signedIn: Boolean = false,
     val discovery: List<TikTokClip> = emptyList(), val discoveryReady: Boolean = false, val suggestOfficial: Boolean = false,
     /** The Arabic line of a reels source that refused or went quiet, or null while it answers. */
     val discoveryError: String? = null,
+    /** The hashtag he searched the reels for, or null while the rotation feeds the tab. */
+    val reelQuery: String? = null,
+    /** Why a search found nothing. Shown in the search sheet, never as a blank tab. */
+    val reelSearchNote: String? = null,
+    val reelSearching: Boolean = false,
     /** Local-only follows/reactions of generated people and posts: there is no vault account to write them to. */
     val fakeFollowing: Set<String> = emptySet(), val fakeReactions: Map<String, String> = emptyMap(),
     /** Local-only reactions on generated comments, keyed "postId:commentId". */
@@ -817,6 +822,46 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
         fillReels()
     } }
 
+    /**
+     * A search over the same source: a hashtag, paged by its own cursor and
+     * filtered against everything the tab already showed, so a search never
+     * brings back a reel he has seen either.
+     */
+    fun searchReels(raw: String) { viewModelScope.launch {
+        val term = raw.trim().trimStart('#').trim()
+        if (term.isEmpty()) return@launch
+        if (reelsBusy) return@launch
+        reelsBusy = true
+        state.update { it.copy(reelSearching = true, reelSearchNote = null) }
+        try {
+            loadReelState()
+            val id = tikTokFeed.resolve(term, exact = true)
+            if (id == null) {
+                state.update { it.copy(reelSearching = false, reelSearchNote = "ما لقيناش هاشتاغ بهاد الكلمة. جرّب كلمة أخرى.") }
+                return@launch
+            }
+            tagIds[term] = id
+            tagCursors[term] = 0L
+            state.update { it.copy(reelQuery = term, reelSearching = false, reelSearchNote = null,
+                discovery = emptyList(), discoveryReady = false, discoveryError = null) }
+            fillOnce()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            state.update { it.copy(reelSearching = false, reelSearchNote = "تعذر البحث دابا. عاود المحاولة.") }
+        } finally {
+            reelsBusy = false
+        }
+    } }
+
+    /** Back to the rotation, which carries on from where it had got to. */
+    fun clearReelSearch() { viewModelScope.launch {
+        state.update { it.copy(reelQuery = null, reelSearchNote = null, discovery = emptyList(), discoveryReady = false, discoveryError = null) }
+        if (reelsBusy) return@launch
+        reelsBusy = true
+        try { fillOnce() } finally { reelsBusy = false }
+    } }
+
     /** The finger got near the end of the tab: one more page, never a whole sweep. */
     fun loadMoreReels() { viewModelScope.launch { fillReels() } }
 
@@ -824,22 +869,18 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun fillReels() {
         if (reelsBusy) return
         reelsBusy = true
-        try {
-            loadReelState()
-            val page = nextTikTokPage()
-            state.update { current ->
-                if (page.clips.isEmpty()) current.copy(discoveryReady = true,
-                    discoveryError = if (current.discovery.isEmpty())
-                        tiktokTroubleMessage(page.trouble ?: TikTokTrouble.PAYLOAD) else current.discoveryError)
-                else current.copy(discovery = current.discovery + page.clips, discoveryReady = true, discoveryError = null)
-            }
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (e: Exception) {
-            state.update { current -> current.copy(discoveryReady = true,
-                discoveryError = if (current.discovery.isEmpty()) tiktokTroubleMessage(TikTokTrouble.DEAD) else current.discoveryError) }
-        } finally {
-            reelsBusy = false
+        try { fillOnce() } finally { reelsBusy = false }
+    }
+
+    /** One page into the tab, whoever asked for it. */
+    private suspend fun fillOnce() {
+        loadReelState()
+        val page = nextTikTokPage()
+        state.update { current ->
+            if (page.clips.isEmpty()) current.copy(discoveryReady = true,
+                discoveryError = if (current.discovery.isEmpty())
+                    tiktokTroubleMessage(page.trouble ?: TikTokTrouble.PAYLOAD) else current.discoveryError)
+            else current.copy(discovery = current.discovery + page.clips, discoveryReady = true, discoveryError = null)
         }
     }
 
@@ -848,27 +889,35 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
      * tag's own cursor, and skips every video the tab already carries.
      */
     private suspend fun nextTikTokPage(): TikTokPage {
+        val query = state.value.reelQuery
+        if (query != null) return pageFor(query)
         val names = TikTokTags.NAMES
         var trouble: TikTokTrouble? = null
         for (attempt in names.indices) {
             val name = names[tagTurn % names.size]; tagTurn += 1
-            val cursor = tagCursors[name] ?: 0L
-            val page = pageOfTag(name, cursor)
+            val page = pageFor(name)
             if (page.trouble != null) { trouble = page.trouble; continue }
-            // A tag that still has more keeps its cursor; one that ran out starts again later.
-            if (page.hasMore && page.cursor > cursor) tagCursors[name] = page.cursor else tagCursors.remove(name)
-            val shown = shownClips + state.value.discovery.map { it.id }
-            val fresh = TikTokFeed.fresh(page.clips, shown)
-            if (fresh.isNotEmpty()) {
-                shownClips.addAll(fresh.map { it.id })
-                trimShown()
-                saveReelState()
-                return TikTokPage(fresh, page.cursor, page.hasMore, null)
-            }
+            if (page.clips.isNotEmpty()) return page
         }
         // Nothing fresh this turn: keep where the rotation got to, so the next call continues.
         saveReelState()
         return TikTokPage(emptyList(), 0L, false, trouble)
+    }
+
+    /** One tag's page, cursor advanced and filtered against everything already shown. */
+    private suspend fun pageFor(name: String): TikTokPage {
+        val cursor = tagCursors[name] ?: 0L
+        val page = pageOfTag(name, cursor)
+        if (page.trouble != null) return TikTokPage(emptyList(), cursor, false, page.trouble)
+        // A tag that still has more keeps its cursor; one that ran out starts again later.
+        if (page.hasMore && page.cursor > cursor) tagCursors[name] = page.cursor else tagCursors.remove(name)
+        val shown = shownClips + state.value.discovery.map { it.id }
+        val fresh = TikTokFeed.fresh(page.clips, shown)
+        if (fresh.isEmpty()) return TikTokPage(emptyList(), cursor, page.hasMore, null)
+        shownClips.addAll(fresh.map { it.id })
+        trimShown()
+        saveReelState()
+        return TikTokPage(fresh, page.cursor, page.hasMore, null)
     }
 
     /**

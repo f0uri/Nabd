@@ -280,6 +280,8 @@ private data class RosterState(val title: String, val personId: String?, val kin
                         "reels" -> ReelsScreen(snapshot.me, snapshot.reels, state.discovery, snapshot.reelPulses, snapshot.reelComments, snapshot.myReelPulses,
                             state.busy, !state.discoveryReady, Modifier.padding(top = padding.calculateTopPadding()),
                             error = state.discoveryError,
+                            query = state.reelQuery, note = state.reelSearchNote, searching = state.reelSearching,
+                            onSearch = vm::searchReels, onClearSearch = vm::clearReelSearch,
                             onPulse = vm::pulseReel, onComment = { reel, text -> vm.commentReel(reel, text) },
                             onShare = { reel -> reelToForward = reel },
                             onFollow = { person -> vm.followUser(person, !person.following) }, onProfile = { profileId = it.id },
