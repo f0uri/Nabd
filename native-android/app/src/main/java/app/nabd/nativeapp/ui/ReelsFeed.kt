@@ -56,10 +56,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -326,12 +328,16 @@ private const val PREPARE_TIMEOUT_MS = 12_000L
     active: Boolean, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         val press = rememberPress()
-        Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0x66000000))
-            .border(1.dp, Color(0x33FFFFFF), CircleShape)
+        // 55% black: white stays legible even over a white video (about 4.4:1), and it is
+        // still a scrim rather than a plate.
+        Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0x8C000000))
+            .border(1.dp, Color(0x40FFFFFF), CircleShape)
             .pressClick(press = press, onClick = onClick), contentAlignment = Alignment.Center) {
             Icon(icon, label, tint = if (active) Color(0xFFFF4D6D) else Color.White, modifier = Modifier.size(23.dp))
         }
-        Text(if (count > 0) formatCount(count.toLong()) else "", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Black)
+        Text(if (count > 0) formatCount(count.toLong()) else "", color = Color.White, fontSize = 11.5.sp,
+            fontWeight = FontWeight.Black,
+            style = TextStyle(shadow = Shadow(color = Color(0xCC000000), blurRadius = 8f)))
     }
 }
 
