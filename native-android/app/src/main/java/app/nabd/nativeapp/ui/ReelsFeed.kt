@@ -139,7 +139,7 @@ private data class ReelPage(val item: ReelItem, val clip: TikTokClip? = null)
             LaunchedEffect(pager.currentPage, pages.size) { if (pager.currentPage >= pages.size - 2) onMore() }
             VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { pages[it].item.key }) { index ->
                 ReelStage(page = pages[index], me = me, playing = active && index == pager.currentPage, busy = busy,
-                    sound = sound, onSound = { sound = it },
+                    sound = sound, onSound = onSound,
                     onPulse = onPulse, onComment = onComment, onShare = onShare, onFollow = onFollow, onProfile = onProfile)
             }
         }
@@ -179,7 +179,8 @@ private fun soundRequest(listener: AudioManager.OnAudioFocusChangeListener): Aud
     var view by remember(key) { mutableStateOf<VideoView?>(null) }
     /** Another app took the stream: this clip stops rather than playing without a sound. */
     var silenced by remember(key) { mutableStateOf(false) }
-    val audio = remember { LocalContext.current.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    val host = LocalContext.current
+    val audio = remember(host) { host.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
     val listener = remember(key) { AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> silenced = true
@@ -199,7 +200,7 @@ private fun soundRequest(listener: AudioManager.OnAudioFocusChangeListener): Aud
         val held = wanted && runCatching {
             audio?.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         }.getOrDefault(false)
-        onDispose { if (held) runCatching { audio?.abandonAudioFocus(request) } }
+        onDispose { if (held) runCatching { audio?.abandonAudioFocusRequest(request) } }
     }
     Box(modifier.fillMaxSize().background(REEL_STAGE)) {
         key(attempt) {
