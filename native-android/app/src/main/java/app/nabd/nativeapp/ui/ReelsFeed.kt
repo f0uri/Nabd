@@ -4,7 +4,6 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.media.MediaPlayer
 import android.net.Uri
 import android.widget.VideoView
 import androidx.compose.foundation.background
@@ -35,8 +34,6 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.ModeComment
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.VolumeOff
-import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -97,7 +94,7 @@ private data class ReelPage(val item: ReelItem, val clip: TikTokClip? = null)
 @Composable internal fun ReelsScreen(
     me: Person, reels: List<ReelItem>, clips: List<TikTokClip>, pulses: Map<String, Int>,
     comments: Map<String, List<ReelComment>>, myPulses: Map<String, String>, busy: Boolean, loading: Boolean,
-    modifier: Modifier = Modifier, error: String? = null, sound: Boolean = true, onSound: (Boolean) -> Unit = {},
+    modifier: Modifier = Modifier, error: String? = null,
     onPulse: (ReelItem) -> Unit, onComment: (ReelItem, String) -> Unit, onShare: (ReelItem) -> Unit,
     onFollow: (Person) -> Unit, onProfile: (Person) -> Unit, onPublish: () -> Unit, onRefresh: () -> Unit,
     onMore: () -> Unit = {}
@@ -139,7 +136,6 @@ private data class ReelPage(val item: ReelItem, val clip: TikTokClip? = null)
             LaunchedEffect(pager.currentPage, pages.size) { if (pager.currentPage >= pages.size - 2) onMore() }
             VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { pages[it].item.key }) { index ->
                 ReelStage(page = pages[index], me = me, playing = active && index == pager.currentPage, busy = busy,
-                    sound = sound, onSound = onSound,
                     onPulse = onPulse, onComment = onComment, onShare = onShare, onFollow = onFollow, onProfile = onProfile)
             }
         }
@@ -166,16 +162,15 @@ private fun soundRequest(listener: AudioManager.OnAudioFocusChangeListener): Aud
 
 /**
  * One clip, streamed straight from the link it was published with: no copy is
- * ever made, it plays with the sound of the tab (on unless he turned it off),
- * and it loops for as long as it is in front of the eyes. While it plays it holds
- * the media stream, so another app's sound is not left running underneath it, and
- * it stops the moment that stream is taken away instead of playing silently.
+ * ever made, it plays at full volume from the first frame, and it loops for as
+ * long as it is in front of the eyes. While it plays it holds the media stream,
+ * so another app's sound is not left running underneath it, and it stops the
+ * moment that stream is taken away instead of playing silently.
  */
-@Composable private fun ClipPlayer(url: String, key: String, playing: Boolean, muted: Boolean, modifier: Modifier = Modifier) {
+@Composable private fun ClipPlayer(url: String, key: String, playing: Boolean, modifier: Modifier = Modifier) {
     var failed by remember(key) { mutableStateOf(false) }
     var ready by remember(key) { mutableStateOf(false) }
     var attempt by remember(key) { mutableIntStateOf(0) }
-    var player by remember(key) { mutableStateOf<MediaPlayer?>(null) }
     var view by remember(key) { mutableStateOf<VideoView?>(null) }
     /** Another app took the stream: this clip stops rather than playing without a sound. */
     var silenced by remember(key) { mutableStateOf(false) }
@@ -188,15 +183,14 @@ private fun soundRequest(listener: AudioManager.OnAudioFocusChangeListener): Aud
         }
     } }
     val request = remember(listener) { soundRequest(listener) }
-    LaunchedEffect(muted, player) { val level = if (muted) 0f else 1f; player?.setVolume(level, level) }
     LaunchedEffect(playing, ready, view, failed, silenced) {
         val target = view ?: return@LaunchedEffect
         if (failed) return@LaunchedEffect
         if (playing && ready && !silenced) target.start() else target.pause()
     }
     // The clip owns the media stream while it plays and hands it back when it leaves.
-    DisposableEffect(audio, request, playing, muted, silenced) {
-        val wanted = audio != null && playing && !muted && !silenced
+    DisposableEffect(audio, request, playing, silenced) {
+        val wanted = audio != null && playing && !silenced
         val held = wanted && runCatching {
             audio?.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         }.getOrDefault(false)
@@ -209,9 +203,8 @@ private fun soundRequest(listener: AudioManager.OnAudioFocusChangeListener): Aud
                     setVideoURI(Uri.parse(url))
                     setOnPreparedListener { media ->
                         media.isLooping = true
-                        val level = if (muted) 0f else 1f
-                        media.setVolume(level, level)
-                        player = media
+                        // Full volume on creation: the tab has no mute switch any more.
+                        media.setVolume(1f, 1f)
                         ready = true
                     }
                     setOnErrorListener { _, _, _ -> failed = true; true }
@@ -231,19 +224,17 @@ private fun soundRequest(listener: AudioManager.OnAudioFocusChangeListener): Aud
 }
 
 @Composable private fun ReelStage(page: ReelPage, me: Person, playing: Boolean, busy: Boolean,
-    sound: Boolean, onSound: (Boolean) -> Unit,
     onPulse: (ReelItem) -> Unit, onComment: (ReelItem, String) -> Unit, onShare: (ReelItem) -> Unit,
     onFollow: (Person) -> Unit, onProfile: (Person) -> Unit) {
     val item = page.item
-    val muted = !sound
     var commentsOpen by remember(item.key) { mutableStateOf(false) }
     var sharing by remember(item.key) { mutableStateOf(false) }
     val context = LocalContext.current
     Box(Modifier.fillMaxSize().background(REEL_STAGE)) {
         when {
-            page.clip != null -> if (page.clip.play.startsWith("https://")) ClipPlayer(page.clip.play, item.key, playing, muted)
+            page.clip != null -> if (page.clip.play.startsWith("https://")) ClipPlayer(page.clip.play, item.key, playing)
                 else TikTokPlayer(page.clip.id, Modifier.fillMaxSize())
-            item.video.startsWith("https://") -> ClipPlayer(item.video, item.key, playing, muted)
+            item.video.startsWith("https://") -> ClipPlayer(item.video, item.key, playing)
             findTikTok(item.ref) != null -> findTikTok(item.ref)?.let { ref ->
                 val id by produceState<String?>(null, ref.raw) { value = runCatching { TikTokLibrary.resolve(ref) }.getOrNull() }
                 if (id == null) ReelPoster(item) else TikTokPlayer(id!!, Modifier.fillMaxSize())
@@ -257,7 +248,6 @@ private fun soundRequest(listener: AudioManager.OnAudioFocusChangeListener): Aud
             RailAction(Icons.Outlined.LocalFireDepartment, item.pulses, "نبضة", item.pulse != null) { onPulse(item) }
             RailAction(Icons.Outlined.ModeComment, item.comments.size, "تعليق", false) { commentsOpen = true }
             RailAction(Icons.AutoMirrored.Outlined.Send, 0, "مشاركة", false) { sharing = true }
-            GlassCircle(if (sound) Icons.Outlined.VolumeUp else Icons.Outlined.VolumeOff, "الصوت", { onSound(!sound) }, size = 40.dp, tint = Color.White)
         }
         ReelCaption(item, me, busy, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 86.dp, bottom = 108.dp), onFollow, onProfile)
     }
