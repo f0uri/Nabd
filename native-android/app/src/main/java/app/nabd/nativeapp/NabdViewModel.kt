@@ -798,20 +798,22 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
      */
     private val tikTokFeed = TikTokFeed()
     /** Every video already on the tab in this session: the same clip never comes back. */
-    private val shownClips = HashSet<String>()
+    private val shownClips = LinkedHashSet<String>()
     /** Where each hashtag is in its own page, so a tag is paged rather than restarted. */
     private val tagCursors = HashMap<String, Long>()
     /** The ids of the rotation: seeded by the verified table, healed through the search endpoint. */
     private val tagIds = HashMap<String, String>(TikTokTags.IDS)
     private var tagTurn = 0
     private var reelsBusy = false
+    /** The tab's memory across launches: what it showed, and where each hashtag got to. */
+    private var reelStateLoaded = false
 
     fun loadDiscovery(refresh: Boolean = false) { viewModelScope.launch {
-        if (refresh) {
-            shownClips.clear(); tagCursors.clear(); tagTurn = 0
-            tagIds.clear(); tagIds.putAll(TikTokTags.IDS)
-            state.update { it.copy(discovery = emptyList(), discoveryReady = false, discoveryError = null) }
-        } else if (state.value.discovery.isNotEmpty()) return@launch
+        // A refresh asks for one more page. It never clears what is on screen and
+        // never forgets what was shown, because that is how the same reels used to
+        // come back: the tab keeps moving forward through the tags instead.
+        if (refresh) state.update { it.copy(discoveryError = null) }
+        else if (state.value.discovery.isNotEmpty()) return@launch
         fillReels()
     } }
 
@@ -823,6 +825,7 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
         if (reelsBusy) return
         reelsBusy = true
         try {
+            loadReelState()
             val page = nextTikTokPage()
             state.update { current ->
                 if (page.clips.isEmpty()) current.copy(discoveryReady = true,
@@ -858,10 +861,44 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
             val fresh = TikTokFeed.fresh(page.clips, shown)
             if (fresh.isNotEmpty()) {
                 shownClips.addAll(fresh.map { it.id })
+                trimShown()
+                saveReelState()
                 return TikTokPage(fresh, page.cursor, page.hasMore, null)
             }
         }
+        // Nothing fresh this turn: keep where the rotation got to, so the next call continues.
+        saveReelState()
         return TikTokPage(emptyList(), 0L, false, trouble)
+    }
+
+    /**
+     * The tab's memory: every clip it has shown and where each hashtag had got to.
+     * Read once, before the first page, so a restart neither repeats a reel nor
+     * starts the same page again.
+     */
+    private suspend fun loadReelState() {
+        if (reelStateLoaded) return
+        reelStateLoaded = true
+        val saved = withContext(Dispatchers.IO) { ReelStateStore.read(getApplication()) }
+        shownClips.addAll(saved.seen)
+        saved.cursors.forEach { (name, cursor) -> if (cursor > 0L) tagCursors[name] = cursor }
+        tagTurn = saved.turn
+        trimShown()
+    }
+
+    /** Keeps the newest ids only: the history is bounded, the feed is not. */
+    private fun trimShown() {
+        while (shownClips.size > ReelState.SEEN_CAP) {
+            val oldest = shownClips.iterator()
+            if (!oldest.hasNext()) return
+            oldest.next()
+            oldest.remove()
+        }
+    }
+
+    private fun saveReelState() {
+        val snapshot = ReelState(shownClips.toList(), HashMap(tagCursors), tagTurn)
+        viewModelScope.launch(Dispatchers.IO) { ReelStateStore.write(getApplication(), snapshot) }
     }
 
     /**
@@ -879,6 +916,7 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
         if (live == known) return page
         tagIds[name] = live
         tagCursors.remove(name)
+        saveReelState()
         return tikTokFeed.posts(live, 0L, name)
     }
 
