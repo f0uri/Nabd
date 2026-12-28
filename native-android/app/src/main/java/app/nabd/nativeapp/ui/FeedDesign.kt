@@ -221,16 +221,14 @@ private fun DrawPathPoints(width: Float, height: Float): Path = Path().also { pa
     onProfile: (Person) -> Unit = {}, onPin: (FeedPost, Boolean) -> Unit = { _, _ -> }, onBoost: (FeedPost) -> Unit = {}, onImage: (String) -> Unit = {},
     announcement: app.nabd.nativeapp.data.Announcement? = null, onDismissAnnouncement: (String) -> Unit = {}, seen: Set<String> = emptySet(),
     refreshing: Boolean = false, polls: Map<String, app.nabd.nativeapp.data.Poll> = emptyMap(), onVote: (FeedPost, String) -> Unit = { _, _ -> },
-    onRetryPost: (FeedPost) -> Unit = {}, trending: List<FeedPost> = emptyList(), onTrending: (FeedPost) -> Unit = {},
+    onRetryPost: (FeedPost) -> Unit = {},
     onEditPost: (FeedPost) -> Unit = {}, canDeleteAny: Boolean = false, onHeartBurst: (Offset) -> Unit = {},
-    // 2.9.14 — Pinterest: صور المستخدم مخلطة مع منشورات نبض.
+    // بينترست: صور من البحث العام، مخلطة مع منشورات نبض.
     // **ماشي منشورات**: ما كيتكتبو فالنسخة، وما كيتعدلو، وما كيقبلو تعليق.
-    pins: List<app.nabd.nativeapp.data.PinItem> = emptyList(), pinQuery: String = "", pinterestId: String? = null,
-    pinterestStale: Boolean = false, savedPins: Set<String> = emptySet(), pinsMore: Boolean = false, pinsBusy: Boolean = false,
-    onMorePins: () -> Unit = {},
-    onPinQuery: (String) -> Unit = {}, onSubmitPinQuery: () -> Unit = {}, onOpenPin: (app.nabd.nativeapp.data.PinItem) -> Unit = {},
-    onDownloadPin: (app.nabd.nativeapp.data.PinItem) -> Unit = {}, onConnectPinterest: () -> Unit = {}, onSearchOnPinterest: () -> Unit = {},
-    linkOffer: Boolean = false, linkGoogle: Boolean = false, onLink: () -> Unit = {}, onDismissLink: () -> Unit = {}) {
+    pins: List<app.nabd.nativeapp.data.PinItem> = emptyList(), savedPins: Set<String> = emptySet(),
+    pinsMore: Boolean = false, pinsBusy: Boolean = false, pinsError: String? = null,
+    onMorePins: () -> Unit = {}, onOpenPin: (app.nabd.nativeapp.data.PinItem) -> Unit = {},
+    onDownloadPin: (app.nabd.nativeapp.data.PinItem) -> Unit = {}) {
     val posts = remember(snapshot.posts, filter, search) { snapshot.posts.filter { p ->
         (filter != "friends" || p.author.friend) && (filter != "image" || p.image != null) && (search.isBlank() || p.text.contains(search, true) || p.author.name.contains(search, true))
     } }
@@ -278,19 +276,17 @@ private fun DrawPathPoints(width: Float, height: Float): Path = Path().also { pa
                 GlassCircle(Icons.Outlined.Refresh, "تحديث المنشورات", onRefresh, enabled = true, size = 38.dp, tint = Muted)
             }
         }
-        // بار البحث: فوق الفيد، وكيدور غير فالصور ديال المستخدم.
-        if (pinterestId != null) item("pin-search") {
-            PinterestSearchBar(pinQuery, onPinQuery, onSubmitPinQuery, onSearchOnPinterest)
-        }
-        // ماشي مربوط ⇒ كارت صغير، وما كاين حتى غلطة. الرمز اللي فسد ⇒ والو باين.
-        if (pinterestId == null && !pinterestStale) item("pin-connect") {
-            ConnectPinterestCard(onConnectPinterest)
-        }
-        if (linkOffer) item("pin-link") {
-            LinkPinterestCard(linkGoogle, busy, onLink, onDismissLink)
-        }
-        if (trending.isNotEmpty() && search.isBlank()) item("trending") {
-            TrendingCard(trending, onTrending)
+        // المصدر واقف: كلمة بالدارجة فبلاصت الصور، ماشي بلاصة خاوية.
+        if (pinsError != null && pins.isEmpty()) item("pin-error") {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                GlassCard {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        IconPlate(Icons.Outlined.Image, size = 34.dp)
+                        Text(pinsError, color = Muted, fontSize = 12.5.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
         }
         if (posts.isEmpty()) item { EmptyState(Icons.Outlined.DynamicFeed, "ما كايناش منشورات هنا بعد", "شارك أول لحظة وبداها مع الناس اللي كيعنيو ليك.", modifier = Modifier.padding(horizontal = 12.dp)) {
             PillButton("شارك أول لحظة", onCompose, enabled = true, height = 44.dp, fontSize = 13)
@@ -333,43 +329,6 @@ private fun DrawPathPoints(width: Float, height: Float): Path = Path().also { pa
     }
     }
 }
-
-/** رائج الآن: the most reacted-to posts, ranked by reactions, then comments. */
-@Composable private fun TrendingCard(posts: List<FeedPost>, onOpen: (FeedPost) -> Unit) {
-    GlassCard(modifier = Modifier.padding(horizontal = 12.dp)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Outlined.Whatshot, null, tint = Gold, modifier = Modifier.size(20.dp))
-                Text("رائج الآن", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Black)
-            }
-            posts.forEachIndexed { index, post ->
-                Row(Modifier.fillMaxWidth().pressClick { onOpen(post) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("${index + 1}", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Black)
-                    Avatar(post.author, 34)
-                    Column(Modifier.weight(1f)) {
-                        Text(post.author.name, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(post.text, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        LiveHeartGlyph(size = 16.dp)
-                        Text(formatCount(post.likes.toLong()), color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-}
-
-internal fun relativePostDate(date: String): String = runCatching {
-    val elapsed = Duration.between(Instant.parse(date), Instant.now()).seconds.coerceAtLeast(0)
-    when {
-        elapsed < 60 -> "الآن"
-        elapsed < 3600 -> { val minutes = elapsed / 60; if (minutes == 1L) "منذ دقيقة واحدة" else if (minutes == 2L) "منذ دقيقتين" else "منذ $minutes دقائق" }
-        elapsed < 86400 -> { val hours = elapsed / 3600; if (hours == 1L) "منذ ساعة واحدة" else if (hours == 2L) "منذ ساعتين" else "منذ $hours ساعات" }
-        elapsed < 604800 -> { val days = elapsed / 86400; if (days == 1L) "منذ يوم واحد" else if (days == 2L) "منذ يومين" else "منذ $days أيام" }
-        else -> date.take(10)
-    }
-}.getOrDefault(date.take(10))
 
 /** Wall-clock time of a message, always readable and never a raw ISO string. */
 internal fun clockTime(date: String): String = runCatching {

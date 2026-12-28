@@ -195,9 +195,7 @@ private fun deviceAgo(at: Long): String {
     onBack: () -> Unit, onSettings: (UserSettings) -> Unit, onBlock: (Person, Boolean) -> Unit, onLogoutDevice: (String) -> Unit,
     onLogoutAll: () -> Unit, onDeactivate: (String) -> Unit, onDelete: (String) -> Unit, onLogout: () -> Unit,
     onCredentials: (String, String?, String?) -> Unit, onProfile: () -> Unit, onReport: (String) -> Unit, onContact: () -> Unit,
-    // 2.9.14 — Pinterest: الربط كاين غير إلا كان المستخدم داخل.
-    pinterestLinked: Boolean = false, pinterestStale: Boolean = false, pinterestReady: Boolean = true,
-    onConnectPinterest: () -> Unit = {}, onUnlinkPinterest: () -> Unit = {}) {
+    ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.ROOT) }
     var query by rememberSaveable { mutableStateOf("") }
     var field by rememberSaveable { mutableStateOf("") }
@@ -309,28 +307,7 @@ private fun deviceAgo(at: Long): String {
                 }
                 SettingsPage.ACCOUNT -> {
                     item { SettingsSection { account.forEach { SettingsRow(it) } } }
-                    // 2.9.14 — Pinterest: الربط كاين غير من داخل حساب. إلا الرمز فسد
-                    // كنعرضو «عاود ربط Pinterest»؛ والمحتوى كيغبر بصمت بلا كراش.
-                    item { SettingsSection("Pinterest") {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            PinterestGlyph(size = 26.dp)
-                            Column(Modifier.weight(1f)) {
-                                Text(if (pinterestLinked) if (pinterestStale) "عاود ربط Pinterest" else "Pinterest مربوط" else "ربط حساب Pinterest",
-                                    color = if (pinterestStale) AccentLight else TextMain, fontSize = 14.5.sp, fontWeight = FontWeight.Black)
-                                Text(if (pinterestLinked) if (pinterestStale) "سالات صلاحية الرابط. عاود ربطو باش ترجع الصور ديالك."
-                                    else "الصور ديالك كيبانو فالفيد"
-                                    else if (pinterestReady) "الصور ديالك فـ Pinterest كيبانو فالفيد"
-                                    else "الدخول بـ Pinterest ما مفعّلش فهاد النسخة: خاصو معرّف وسر العميل فالبني.",
-                                    color = Muted, fontSize = 11.5.sp)
-                            }
-                            if (pinterestLinked) {
-                                PillButton("قطع الربط", onUnlinkPinterest, enabled = !busy, brush = null, height = 36.dp, fontSize = 12)
-                            } else {
-                                PillButton("ربط", onConnectPinterest, enabled = !busy && pinterestReady, height = 36.dp, fontSize = 12)
-                            }
-                        }
-                    } }
+
                 }
                 SettingsPage.SECURITY -> item { SettingsSection {
                     ToggleRow("تنبيهات تسجيل الدخول", "إلا تسجّل حسابك من جهاز ما كنعرفوش", Icons.Outlined.Security, SettingsCyan, settings.loginAlerts, "toggle-alerts") { save(settings.copy(loginAlerts = it)) }

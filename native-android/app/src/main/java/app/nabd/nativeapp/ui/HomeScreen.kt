@@ -46,10 +46,9 @@ import kotlinx.coroutines.launch
 private data class RosterState(val title: String, val personId: String?, val kind: String, val realIds: List<String>)
 
 /**
- * @param openUrl كيحل رابط فالمتصفح (الصورة الأصلية ديال Pinterest، ولا البحث العام).
- * @param linkGoogle كيطلق ورقة Google؛ كتستعمل غير من داخل `onLink` لإعدادات الربط.
+ * @param openUrl كيحل رابط فالمتصفح.
  */
-@Composable fun HomeScreen(state: AppState, vm: NabdViewModel, openUrl: (String) -> Unit = {}, linkGoogle: (() -> Unit) -> Unit = { it() }) {
+@Composable fun HomeScreen(state: AppState, vm: NabdViewModel, openUrl: (String) -> Unit = {}) {
     var tab by rememberSaveable { mutableStateOf("home") }
     var filter by rememberSaveable { mutableStateOf("all") }
     var search by rememberSaveable { mutableStateOf("") }
@@ -121,6 +120,8 @@ private data class RosterState(val title: String, val personId: String?, val kin
         }
     }
     val savedAccounts by vm.accounts.collectAsStateWithLifecycle()
+    /** الصورة اللي تحلات فالمعرض: كيدور على كل الصور اللي فالفيد. */
+    var pinViewer by remember { mutableStateOf<String?>(null) }
     val invite: () -> Unit = {
         val code = snapshot?.me?.inviteCode.orEmpty()
         clipboard.setText(AnnotatedString(inviteLink(code)))
@@ -300,19 +301,13 @@ private data class RosterState(val title: String, val personId: String?, val kin
                             onReact={ post,kind -> vm.react(post,kind) }, onShare={ post -> vm.sharePost(post); share(post) }, onProfile={ profileId=it.id }, onPin={ post,pinned -> vm.pin(post,pinned) }, onBoost={ boostId=it.id }, onImage={ viewer=it },
                             polls=snapshot.polls, onVote={ post,option -> vm.votePoll(post.id, option) }, onRetryPost={ post -> vm.retryPost(post) },
                             announcement=snapshot.announcements.firstOrNull { it.id !in state.dismissed }, onDismissAnnouncement={ vm.dismissAnnouncement(it) }, seen=state.seen, refreshing=state.refreshing,
-                            trending=remember(snapshot.posts) { FakePeople.trendingPosts(snapshot.posts) }, onTrending={ commentPost=it.id },
                             onHeartBurst=burstHearts,
                             onEditPost={ editingPost=it }, canDeleteAny=app.nabd.nativeapp.data.isAdminHandle(snapshot.me.username),
-                            pins=state.pins, pinQuery=state.pinQuery, pinterestId=state.pinterestId, pinterestStale=state.pinterestStale, savedPins=state.savedPins,
-                            onPinQuery=vm::searchPins, onSubmitPinQuery={ vm.searchPins(state.pinQuery) },
-                            onOpenPin={ pin -> vm.openPin(pin) { url -> openUrl(url) } },
+                            pins=state.pins, savedPins=state.savedPins, pinsError=state.pinsError,
+                            // الضغطة على صورة كتحل المعرض داخل التطبيق، ماشي بينترست.
+                            onOpenPin={ pin -> pinViewer = pin.id },
                             onDownloadPin={ pin -> vm.downloadPin(pin) },
-                            onConnectPinterest={ vm.startPinterest("link") { url -> openUrl(url) } },
-                            onSearchOnPinterest={ vm.searchOnPinterest(state.pinQuery) { url -> openUrl(url) } },
-                            pinsMore=state.pinsMore, pinsBusy=state.pinsBusy, onMorePins=vm::loadMorePins,
-                            linkOffer=state.offerPinterest || state.offerGoogle, linkGoogle=state.offerGoogle,
-                            onLink={ if (state.offerGoogle) linkGoogle(vm::dismissPinterestOffer) else vm.startPinterest("link") { url -> openUrl(url) } },
-                            onDismissLink=vm::dismissPinterestOffer)
+                            pinsMore=state.pinsMore, pinsBusy=state.pinsBusy, onMorePins=vm::loadMorePins)
                     }
                 }
             }
@@ -353,6 +348,9 @@ private data class RosterState(val title: String, val personId: String?, val kin
     if (storyComposer) StoryCreator(state.busy, state.error, close = { storyComposer = false }, publish = { text, image, color -> vm.addStory(text, image, color) { storyComposer = false } })
     if (credentials) CredentialsDialog(state.busy, state.error, { credentials = false }) { current, newPassword, email -> vm.credentials(current, newPassword, email) { credentials = false } }
     if (viewer != null) ImageViewer(viewer!!) { viewer = null }
+    val openPin = pinViewer
+    if (openPin != null && state.pins.isNotEmpty()) PinViewer(state.pins, openPin, state.savedPins,
+        onDownload = { pin -> vm.downloadPin(pin) }, onClose = { pinViewer = null })
     val boostTarget = snapshot?.posts?.find { it.id == boostId }
     if (boostTarget != null && snapshot != null) BoostDialog(boostTarget, snapshot.me.points, app.nabd.nativeapp.data.BOOST_COST, state.busy,
         close = { boostId = null }, confirm = { vm.boost(boostTarget); boostId = null })
@@ -379,10 +377,7 @@ private data class RosterState(val title: String, val personId: String?, val kin
                 vm.send(id, "بلاغ من الإعدادات: $text", null, null, 1.0) {
                     settingsOpen = false; android.widget.Toast.makeText(context, "وصل البلاغ", android.widget.Toast.LENGTH_SHORT).show() } } } },
             onContact = { settingsOpen = false; official?.let { target -> vm.thread(target) { id -> threadId = id } } },
-            // 2.9.14 — Pinterest فالإعدادات: ربط، قطع، و«عاود ربط Pinterest» إلا الرمز فسد.
-            pinterestLinked = state.pinterestId != null, pinterestStale = state.pinterestStale, pinterestReady = vm.pinterestReady(),
-            onConnectPinterest = { settingsOpen = false; vm.startPinterest("link") { url -> openUrl(url) } },
-            onUnlinkPinterest = { vm.unlinkPinterest() })
+            )
     }
     if (accountsOpen && snapshot != null) AccountsSheet(snapshot.me, savedAccounts, state.busy, state.error,
         close = { accountsOpen = false }, onSwitch = { id -> accountsOpen = false; vm.switchAccount(id) },
