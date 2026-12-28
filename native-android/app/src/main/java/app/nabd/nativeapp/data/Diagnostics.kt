@@ -30,7 +30,7 @@ object Diagnostics {
 
     private val startedAt = SystemClock.elapsedRealtime()
     private val lines = ArrayDeque<String>()
-    private val writer = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "nabd-diagnostics").apply { isDaemon = true } }
+    private val writer = Executors.newSingleThreadExecutor { runnable -> java.lang.Thread(runnable, "nabd-diagnostics").apply { isDaemon = true } }
 
     @Volatile private var app: Context? = null
 
@@ -46,8 +46,9 @@ object Diagnostics {
         if (app != null) return
         app = dir
         lastCrash = runCatching { File(dir.filesDir, CRASH_FILE).takeIf { it.isFile }?.readText() }.getOrNull()
-        val previous = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+        // java.lang.Thread: this package has its own Thread, the chat thread.
+        val previous = java.lang.Thread.getDefaultUncaughtExceptionHandler()
+        java.lang.Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             val text = buildString {
                 append(stamp()).append(" · crash on ").append(thread.name).append('\n')
                 append(error.toString()).append('\n')
