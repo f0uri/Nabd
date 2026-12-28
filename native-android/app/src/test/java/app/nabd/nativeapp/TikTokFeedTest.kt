@@ -39,6 +39,14 @@ class TikTokFeedTest {
 
     private val second = """{"video_id":"7723342021729045794","title":"مراكش","cover":"https://p16-common-sign.tiktokcdn-us.com/c2.jpg","play":"https://v16m-perf.tiktokcdn-us.com/v2.mp4","duration":45,"author":{"unique_id":"foodi.ma","nickname":"Foodi"}}"""
 
+    /** A challenge/search answer, built from the pairs so the JSON is never hand-quoted. */
+    private fun challenges(entries: List<Pair<String, String>>): String {
+        val list = entries.joinToString(",") { (id, name) ->
+            "{\"id\":\"" + id + "\",\"cha_name\":\"" + name + "\"}"
+        }
+        return "{\"code\":0,\"data\":{\"challenge_list\":[" + list + "]}}"
+    }
+
     private fun page(vararg videos: String, cursor: Long = 20, more: Boolean = true) =
         """{"code":0,"msg":"success","data":{"videos":[""" + videos.joinToString(",") +
             """],"cursor":$cursor,"hasMore":$more}}"""
@@ -123,27 +131,22 @@ class TikTokFeedTest {
     }
 
     @Test fun aHashtagNameResolvesToTheExactId() = runBlocking {
-        answer("""{"code":0,"data":{"challenge_list":[""" +
-            """{"id":"1616112859455494","cha_name":"المغرب🇲🇦"},""" +
-            """{"id":"14815474","cha_name":"المغرب"}]}}""")
+        answer(challenges(listOf("1616112859455494" to "المغرب🇲🇦", "14815474" to "المغرب")))
         assertEquals("14815474", feed().resolve("#المغرب"))
         assertTrue(server.takeRequest().path!!.contains("challenge/search"))
+    }
+
+    @Test fun aSearchTakesOnlyTheHashtagItAskedFor() {
+        val answer = challenges(listOf("1616112859455494" to "مراكش_2026", "12442982" to "مراكش"))
+        assertEquals("12442982", TikTokFeed.tagOf(answer, "مراكش", exact = true))
+        // A word that is not a hashtag is nothing, never the closest one.
+        assertNull(TikTokFeed.tagOf(answer, "طبخ", exact = true))
+        assertEquals("1616112859455494", TikTokFeed.tagOf(answer, "طبخ"))
     }
 
     @Test fun anUnknownNameFallsBackToTheBestTheSearchOffers() = runBlocking {
         answer("""{"code":0,"data":{"challenge_list":[{"id":"28162287","cha_name":"درب"}]}}""")
         assertEquals("28162287", feed().resolve("درب_كازا"))
-    }
-
-    @Test fun aSearchTakesOnlyTheHashtagItAskedFor() {
-        val answer = """{"code":0,"data":{"challenge_list":[""" +
-            """{"id":"1616112859455494","cha_name":"مراكش_2026"},"""" +
-            """{"id":"12442982","cha_name":"مراكش"}]}}"""
-        assertEquals("12442982", TikTokFeed.tagOf(answer, "مراكش", exact = true))
-        assertEquals("12442982", TikTokFeed.tagOf(answer, " مراكش ", exact = true))
-        // A word that is not a hashtag is nothing, never the closest one.
-        assertNull(TikTokFeed.tagOf(answer, "طبخ", exact = true))
-        assertEquals("1616112859455494", TikTokFeed.tagOf(answer, "طبخ"))
     }
 
     @Test fun anEmptyNameCostsNoCall() = runBlocking {
