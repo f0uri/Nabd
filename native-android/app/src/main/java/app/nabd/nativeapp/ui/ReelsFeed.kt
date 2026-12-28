@@ -93,9 +93,10 @@ private data class ReelPage(val item: ReelItem, val clip: TikTokClip? = null)
 @Composable internal fun ReelsScreen(
     me: Person, reels: List<ReelItem>, clips: List<TikTokClip>, pulses: Map<String, Int>,
     comments: Map<String, List<ReelComment>>, myPulses: Map<String, String>, busy: Boolean, loading: Boolean,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier, error: String? = null,
     onPulse: (ReelItem) -> Unit, onComment: (ReelItem, String) -> Unit, onShare: (ReelItem) -> Unit,
-    onFollow: (Person) -> Unit, onProfile: (Person) -> Unit, onPublish: () -> Unit, onRefresh: () -> Unit
+    onFollow: (Person) -> Unit, onProfile: (Person) -> Unit, onPublish: () -> Unit, onRefresh: () -> Unit,
+    onMore: () -> Unit = {}
 ) {
     val pages = remember(reels, clips, pulses, comments, myPulses) {
         val discovery = clips.map { clip ->
@@ -117,13 +118,21 @@ private data class ReelPage(val item: ReelItem, val clip: TikTokClip? = null)
     Box(modifier.fillMaxSize().background(REEL_STAGE).testTag("reels-screen")) {
         if (pages.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (loading) ShimmerBlock(Modifier.fillMaxSize(), 0)
-                else EmptyState(Icons.Outlined.LocalFireDepartment, "ما كايناش ريلزات دابا",
-                    "الريلزات اللي كينشروها الناس غيبانو هنا، ومعاهم مقاطع مختارة من تيك توك.",
-                    modifier = Modifier.padding(horizontal = 20.dp))
+                when {
+                    loading -> ShimmerBlock(Modifier.fillMaxSize(), 0)
+                    // A source that refused says so in Arabic and offers the retry; it is never a blank tab.
+                    error != null -> EmptyState(Icons.Outlined.LocalFireDepartment, "الريلزات ما وصلوش", error,
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                        action = { PillButton("عاود المحاولة", onRefresh, brush = null, height = 42.dp, fontSize = 13, icon = Icons.Outlined.Refresh) })
+                    else -> EmptyState(Icons.Outlined.LocalFireDepartment, "ما كايناش ريلزات دابا",
+                        "الريلزات اللي كينشروها الناس غيبانو هنا، ومعاهم مقاطع من تيك توك.",
+                        modifier = Modifier.padding(horizontal = 20.dp))
+                }
             }
         } else {
             val pager = rememberPagerState { pages.size }
+            // The next page is fetched before the last one is reached, so the swipe never waits on the network.
+            LaunchedEffect(pager.currentPage, pages.size) { if (pager.currentPage >= pages.size - 2) onMore() }
             VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { pages[it].item.key }) { index ->
                 ReelStage(page = pages[index], me = me, playing = active && index == pager.currentPage, busy = busy,
                     onPulse = onPulse, onComment = onComment, onShare = onShare, onFollow = onFollow, onProfile = onProfile)
@@ -192,7 +201,8 @@ private data class ReelPage(val item: ReelItem, val clip: TikTokClip? = null)
     val context = LocalContext.current
     Box(Modifier.fillMaxSize().background(REEL_STAGE)) {
         when {
-            page.clip != null -> TikTokPlayer(page.clip.id, Modifier.fillMaxSize())
+            page.clip != null -> if (page.clip.play.startsWith("https://")) ClipPlayer(page.clip.play, item.key, playing, muted)
+                else TikTokPlayer(page.clip.id, Modifier.fillMaxSize())
             item.video.startsWith("https://") -> ClipPlayer(item.video, item.key, playing, muted)
             findTikTok(item.ref) != null -> findTikTok(item.ref)?.let { ref ->
                 val id by produceState<String?>(null, ref.raw) { value = runCatching { TikTokLibrary.resolve(ref) }.getOrNull() }

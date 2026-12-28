@@ -18,6 +18,8 @@ import java.io.File
 
 data class AppState(val starting: Boolean = true, val signedIn: Boolean = false, val busy: Boolean = false, val snapshot: Snapshot? = null, val error: String? = null, val welcomeProvider: String? = null, val stories: List<LocalStory> = emptyList(), val dismissed: Set<String> = emptySet(), val seen: Set<String> = emptySet(), val refreshing: Boolean = false,
     val discovery: List<TikTokClip> = emptyList(), val discoveryReady: Boolean = false, val suggestOfficial: Boolean = false,
+    /** The Arabic line of a reels source that refused or went quiet, or null while it answers. */
+    val discoveryError: String? = null,
     /** Local-only follows/reactions of generated people and posts: there is no vault account to write them to. */
     val fakeFollowing: Set<String> = emptySet(), val fakeReactions: Map<String, String> = emptyMap(),
     /** Local-only reactions on generated comments, keyed "postId:commentId". */
@@ -772,20 +774,75 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteMessage(thread: String, id: String) = change { deleteMessage(thread, id) }
     fun readThread(thread: String) = change { readThread(thread) }
     /**
-     * The discovery row is a list of real TikTok videos, curated in the
-     * repository so it can change without a new release. Every clip is asked
-     * about before it is shown, so a link TikTok no longer answers for never
-     * appears, and the answer is kept for a few hours so the tab opens at once.
+     * The reels tab is TikTok: the Arabic hashtags of [TikTokTags], each one
+     * paged by its own cursor, rotated one call at a time at about a request a
+     * second, and never the same video twice in a session. A source that refuses
+     * becomes an Arabic line in the tab, never a blank screen.
      */
+    private val tikTokFeed = TikTokFeed()
+    /** Every video already on the tab in this session: the same clip never comes back. */
+    private val shownClips = HashSet<String>()
+    /** Where each hashtag is in its own page, so a tag is paged rather than restarted. */
+    private val tagCursors = HashMap<String, Long>()
+    private var tagTurn = 0
+    private var reelsBusy = false
+
     fun loadDiscovery(refresh: Boolean = false) { viewModelScope.launch {
-        if (refresh) state.update { it.copy(discoveryReady = false) }
-        else if (state.value.discovery.isNotEmpty()) return@launch
-        val cached = withContext(Dispatchers.IO) { TikTokDiscovery.cached(getApplication()) }.orEmpty()
-        if (cached.isNotEmpty()) state.update { it.copy(discovery = cached, discoveryReady = true) }
-        if (cached.isNotEmpty() && !refresh) return@launch
-        val fresh = runCatching { TikTokDiscovery.clips(getApplication(), refresh) }.getOrDefault(emptyList())
-        state.update { it.copy(discovery = fresh.ifEmpty { cached }, discoveryReady = true) }
+        if (refresh) {
+            shownClips.clear(); tagCursors.clear(); tagTurn = 0
+            state.update { it.copy(discovery = emptyList(), discoveryReady = false, discoveryError = null) }
+        } else if (state.value.discovery.isNotEmpty()) return@launch
+        fillReels()
     } }
+
+    /** The finger got near the end of the tab: one more page, never a whole sweep. */
+    fun loadMoreReels() { viewModelScope.launch { fillReels() } }
+
+    private suspend fun fillReels() {
+        if (reelsBusy) return
+        reelsBusy = true
+        try {
+            val page = nextTikTokPage()
+            state.update { current ->
+                if (page.clips.isEmpty()) current.copy(discoveryReady = true,
+                    discoveryError = if (current.discovery.isEmpty())
+                        tiktokTroubleMessage(page.trouble ?: TikTokTrouble.PAYLOAD) else current.discoveryError)
+                else current.copy(discovery = current.discovery + page.clips, discoveryReady = true, discoveryError = null)
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            state.update { current -> current.copy(discoveryReady = true,
+                discoveryError = if (current.discovery.isEmpty()) tiktokTroubleMessage(TikTokTrouble.DEAD) else current.discoveryError) }
+        } finally {
+            reelsBusy = false
+        }
+    }
+
+    /**
+     * One page of the rotation: each turn takes the next Arabic hashtag from that
+     * tag's own cursor, and skips every video the tab already carries.
+     */
+    private suspend fun nextTikTokPage(): TikTokPage {
+        val names = TikTokTags.NAMES
+        var trouble: TikTokTrouble? = null
+        for (attempt in names.indices) {
+            val name = names[tagTurn % names.size]; tagTurn += 1
+            val id = TikTokTags.IDS[name] ?: continue
+            val cursor = tagCursors[name] ?: 0L
+            val page = tikTokFeed.posts(id, cursor, name)
+            if (page.trouble != null) { trouble = page.trouble; continue }
+            // A tag that still has more keeps its cursor; one that ran out starts again later.
+            if (page.hasMore && page.cursor > cursor) tagCursors[name] = page.cursor else tagCursors.remove(name)
+            val shown = shownClips + state.value.discovery.map { it.id }
+            val fresh = TikTokFeed.fresh(page.clips, shown)
+            if (fresh.isNotEmpty()) {
+                shownClips.addAll(fresh.map { it.id })
+                return TikTokPage(fresh, page.cursor, page.hasMore, null)
+            }
+        }
+        return TikTokPage(emptyList(), 0L, false, trouble)
+    }
 
     /**
      * A reel is a link, never a file: the vault keeps who published it and what

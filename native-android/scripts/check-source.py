@@ -37,8 +37,9 @@ for writer in ('data/NabdRepository.kt', 'data/SocialActions.kt'):
     for forbidden in ('put("uri", image', 'put("image", image', 'put("uri", uri', 'put("avatarUrl", avatar'):
         assert forbidden not in written, 'Media is written inside the vault again: ' + forbidden
 assert 'MediaFiles.spill(' in code, 'Every write must empty the vault when it no longer fits'
-# The discovery list is read from the repository, never from a key written here.
-assert 'SEED_REMOTE' in code and 'raw.githubusercontent.com/f0uri/Nabd/main/native-android/reels-seed.json' in code
+# The reels feed is read from the public hashtag endpoints: no key, no account, no seed file.
+assert 'challenge/posts' in code and 'challenge/search' in code and 'www.tikwm.com' in code, 'The reels source is not the hashtag feed'
+assert not (root/'app/src/main/assets/reels-seed.json').exists(), 'The curated seed file is gone: the feed is live'
 assert not __import__('re').search(r'pixabay\.com/api/videos/\?key=[A-Za-z0-9]', code), 'A Pixabay key was committed'
 for required in ('getPackageArchiveInfo','apkContentsSigners','MessageDigest','getUriForFile','canRequestPackageInstalls','withContext(Dispatchers.IO)','TELEGRAM_CONFLICT','OPEN_READONLY'):
     assert required in code, required

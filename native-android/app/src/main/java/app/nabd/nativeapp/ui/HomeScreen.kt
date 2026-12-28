@@ -279,10 +279,12 @@ private data class RosterState(val title: String, val personId: String?, val kin
                             onHeartBurst = burstHearts)
                         "reels" -> ReelsScreen(snapshot.me, snapshot.reels, state.discovery, snapshot.reelPulses, snapshot.reelComments, snapshot.myReelPulses,
                             state.busy, !state.discoveryReady, Modifier.padding(top = padding.calculateTopPadding()),
+                            error = state.discoveryError,
                             onPulse = vm::pulseReel, onComment = { reel, text -> vm.commentReel(reel, text) },
                             onShare = { reel -> reelToForward = reel },
                             onFollow = { person -> vm.followUser(person, !person.following) }, onProfile = { profileId = it.id },
-                            onPublish = { reelComposer = true }, onRefresh = { vm.loadDiscovery(true); vm.refresh() })
+                            onPublish = { reelComposer = true }, onRefresh = { vm.loadDiscovery(true); vm.refresh() },
+                            onMore = vm::loadMoreReels)
                         "alerts" -> AlertsScreen(snapshot, state.busy, Modifier.padding(padding), onRead = vm::readNotifications, onOpen = { commentPost = it },
                             onChat = { threadId = it }, onProfile = { profileId = it.id })
                         else -> FeedContent(snapshot, state.stories, state.busy, filter, search, Modifier.padding(padding),
