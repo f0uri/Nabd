@@ -53,7 +53,7 @@ class PinSavedStore(context: Context) {
 
         fun encode(ids: Set<String>): String = JSONObject()
             .put("v", 1)
-            .put("ids", JSONArray(ids.takeLast(MAX)))
+            .put("ids", JSONArray(ids.toList().takeLast(MAX)))
             .toString()
     }
 }
