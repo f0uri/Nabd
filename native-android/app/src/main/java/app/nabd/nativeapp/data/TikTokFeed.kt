@@ -195,12 +195,13 @@ class TikTokFeed(
             val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
             if (root.optInt("code") != 0) return null
             val list = root.optJSONObject("data")?.optJSONArray("challenge_list") ?: return null
+            val wanted = term.trim()
             var first: String? = null
             for (index in 0 until list.length()) {
                 val entry = list.optJSONObject(index) ?: continue
                 val id = entry.optString("id").trim()
                 if (id.isEmpty()) continue
-                if (entry.optString("cha_name").trim().equals(term, ignoreCase = true)) return id
+                if (entry.optString("cha_name").trim().equals(wanted, ignoreCase = true)) return id
                 if (first == null) first = id
             }
             return if (exact) null else first
