@@ -4,10 +4,12 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.platform.app.InstrumentationRegistry
 import app.nabd.nativeapp.ui.NabdTheme
 import app.nabd.nativeapp.ui.PinSignInSheet
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -28,6 +30,11 @@ class PinSignInVisualTest {
         }
         compose.waitUntil(20000) { compose.onAllNodesWithTag("pin-signin-webview").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("pin-signin-webview").assertExists()
+        // الراس خاصو يكون تحت شريط الحالة، ماشي مخبوع تحته.
+        val res = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val statusBarPx = res.getDimensionPixelSize(res.getIdentifier("status_bar_height", "dimen", "android"))
+        val headerTop = compose.onNodeWithText("الدخول لبينترست").fetchSemanticsNode().boundsInRoot.top
+        assertTrue("header top $headerTop <= status bar $statusBarPx", headerTop >= statusBarPx)
         // Give the page a moment to paint, then capture what it actually shows.
         Thread.sleep(9000)
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation

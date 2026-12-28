@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material3.Text
@@ -43,8 +46,10 @@ import kotlinx.coroutines.delay
     var handed by remember { mutableStateOf(false) }
     /** بلاصة الراس: الـWebView كيبدا من تحتها، فما كيغطيهاش. */
     val HEADER_HEIGHT = 64.dp
+    /** شريط الحالة: الراس كينزل تحتو، ما كيتقطعش عليه. */
+    val STATUS_TOP = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().coerceAtLeast(24.dp)
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(Canvas)) {
+        Box(Modifier.fillMaxSize().background(Canvas).padding(top = STATUS_TOP)) {
             // الـWebView كياخد الشاشة بلا الراس: الراس كيتحسب فالمساحة، فالـWebView
             // ما كيغطيهش (الـWebView كيرسم فوق محتوى Compose إلا كانو فوق بعضهم).
             AndroidView(
