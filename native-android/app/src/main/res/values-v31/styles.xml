@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Android 12 and later always draw a splash window. It is the app's own ground
+      with no icon: a transparent icon drawable is what removes the launcher mark,
+      and the background matches the window background below it, so the window and
+      the first frame are the same colour.
+    -->
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#0b0b0f</item>
+        <item name="android:navigationBarColor">#0b0b0f</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">#0b0b0f</item>
+        <item name="android:windowSplashScreenBackground">#0b0b0f</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#0b0b0f</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_none</item>
+    </style>
+</resources>

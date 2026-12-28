@@ -16,7 +16,13 @@ stage='in-place Kotlin upgrade'
 adb install -r native-android/app/build/outputs/apk/release/app-release.apk >/dev/null
 adb shell cat /data/user/0/app.nabd.social/files/nabd-native-upgrade-marker | grep -x 'native-upgrade-preserves-files'
 stage='launch native activity'
-adb shell am start -W -n app.nabd.social/app.nabd.nativeapp.MainActivity >/dev/null
+# 2.9.28: the launch is timed, not guessed. This is the first start of a freshly
+# installed build on this emulator, so it is the cold number and it is comparable
+# between builds on the same runner.
+launch=$(adb shell am start -W -n app.nabd.social/app.nabd.nativeapp.MainActivity | tr -d '\r')
+printf '%s\n' "$launch"
+cold_ms=$(printf '%s\n' "$launch" | awk -F': ' '/^TotalTime:/ {print $2}' | tr -dc '0-9')
+echo "::notice title=Native cold start::TotalTime ${cold_ms:-unknown} ms (emulator, freshly installed build)"
 stage='native password proof'
 ready=false
 for attempt in $(seq 1 30); do
@@ -40,12 +46,13 @@ nodes=list(ET.parse(sys.argv[1]).iter('node'))
 assert any('تسجيل الدخول' in (n.get('text','')+n.get('content-desc','')) for n in nodes), 'New auth UI did not appear'
 PY
 adb exec-out screencap -p > native-android/native-auth.png
-python3 - <<'PY'
+COLD_START_MS="$cold_ms" python3 - <<'PY'
 import json,os,pathlib
 pathlib.Path('native-android/device-proof.json').write_text(json.dumps(dict(
     source=os.environ['GITHUB_SHA'], emulatorApi=30, nativeKotlin=True,
     oldReactNativeApkUpgradedWithoutUninstall=True, localFilePreserved=True,
     nativePasswordKnownAnswerTestPassed=True, newAuthVisible=True,
+    coldStartTotalMs=int(os.environ.get('COLD_START_MS') or 0),
     realAccountLoginTested=False, physicalPhoneTested=False),indent=2))
 PY
 echo '::notice title=Native upgrade smoke::Kotlin startup/password KAT, auth visibility and in-place upgrade marker passed; no real account was used.'

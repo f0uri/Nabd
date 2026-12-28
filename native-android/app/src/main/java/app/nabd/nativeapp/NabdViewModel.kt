@@ -68,18 +68,26 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
     private var download: Job? = null
     private var checking: Job? = null
     private var installing: Job? = null
+    /** Debug-only startup marks, so a slow launch is measured instead of felt. */
+    private fun mark(stage: String) {
+        if (BuildConfig.DEBUG) android.util.Log.i("NabdStart", android.os.SystemClock.elapsedRealtime().toString() + " ms · " + stage)
+    }
     init {
         viewModelScope.launch {
+            mark("init")
             val token = withContext(Dispatchers.IO) { sessions.token }
-            val seen = withContext(Dispatchers.IO) { dismissed.read() }
-            val watched = withContext(Dispatchers.IO) { views.read() }
-            state.update { it.copy(dismissed = seen, seen = watched) }
             if (token != null) {
-                val cached = withContext(Dispatchers.IO) { SnapshotCache.load(getApplication()) }
+                // 2.9.28: the cached snapshot and the presses still on their way are
+                // read together, in one round trip, so the feed paints from disk at
+                // once instead of waiting on two reads one after the other.
+                val (cached, restored) = coroutineScope {
+                    val snapshotJob = async(Dispatchers.IO) { SnapshotCache.load(getApplication()) }
+                    val pendingJob = async(Dispatchers.IO) { PendingCache.load(getApplication()) }
+                    snapshotJob.await() to pendingJob.await()
+                }
                 // 2.9.7: pending presses restored from disk — the rows of the
                 // account that made them, so a post that was still sending
                 // survives a restart or an update instead of vanishing.
-                val restored = withContext(Dispatchers.IO) { PendingCache.load(getApplication()) }
                 if (restored != null) {
                     restoredPendingAccount = restored.first
                     restoredPendingKeys = (restored.second.comments.map { it.key } + restored.second.messages.map { it.key } +
@@ -89,10 +97,19 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (cached != null) { base = cached.first; cachedAtMs = cached.second; paint() }
             }
+            // The shell appears as soon as the session and the cache are known.
+            // Nothing below this line is allowed to hold the first frame.
             state.update { it.copy(starting = false, signedIn = token != null) }
+            mark("shell")
+            launch {
+                val seen = withContext(Dispatchers.IO) { dismissed.read() }
+                val watched = withContext(Dispatchers.IO) { views.read() }
+                state.update { it.copy(dismissed = seen, seen = watched) }
+                mark("announcements")
+            }
             if (token != null) { refresh(); loadDiscovery(); restorePinterest() }
-            else accountState.value = withContext(Dispatchers.IO) { book.read() }
-            delay(4000); checkUpdates(false)
+            else launch { accountState.value = withContext(Dispatchers.IO) { book.read() } }
+            launch { delay(4000); checkUpdates(false) }
         }
     }
     /**

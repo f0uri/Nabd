@@ -14,7 +14,6 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -23,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.unit.dp
@@ -66,6 +64,13 @@ class MainActivity : ComponentActivity() {
         val invite = intent?.data?.takeIf { it.scheme == "nabd" && it.host == "invite" }?.lastPathSegment
         setContent {
             val state by vm.ui.collectAsStateWithLifecycle()
+            var firstFrame by remember { mutableStateOf(false) }
+            SideEffect {
+                if (!firstFrame) {
+                    firstFrame = true
+                    if (BuildConfig.DEBUG) android.util.Log.i("NabdStart", android.os.SystemClock.elapsedRealtime().toString() + " ms · first frame")
+                }
+            }
             val updates by vm.updates.collectAsStateWithLifecycle()
             val accounts by vm.accounts.collectAsStateWithLifecycle()
             val store = remember { ThemeStore(applicationContext) }
@@ -95,7 +100,9 @@ class MainActivity : ComponentActivity() {
                             val page = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
                             runCatching { activity.startActivity(page) }
                         }
-                        if (state.starting) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = AccentLight) }
+                        // 2.9.28: no splash of our own and no spinner: the window ground
+                        // holds for the one keystore read, then the shell draws itself.
+                        if (state.starting) Box(Modifier.fillMaxSize())
                         else if (!state.signedIn) {
                             AuthScreen(state, vm::login, { name, email, password, code -> vm.register(name, email, password, code) }, invite, accounts, vm::switchAccount,
                                 googleBusy = googleBusy,
