@@ -217,6 +217,10 @@ class InstagramFeed(
     private var lastAt = 0L
     @Volatile private var guest: Session? = null
 
+    /** The last transport failure, so a test or a log can say what actually broke. */
+    @Volatile var lastError: Throwable? = null
+        private set
+
     /** One call, never closer to the previous one than [paceMs]. */
     private suspend fun <T> paced(work: suspend () -> T): T = gate.withLock {
         val wait = paceMs - (clock() - lastAt)
@@ -243,7 +247,7 @@ class InstagramFeed(
                     .header("Upgrade-Insecure-Requests", "1")
                     .build()
             ).execute().use { response -> if (response.isSuccessful) response.body?.string() else null }
-        }.getOrNull()
+        }.onFailure { lastError = it }.getOrNull()
     }
 
     /** A fresh guest session, or null when the page would not hand one over. */
@@ -297,7 +301,7 @@ class InstagramFeed(
                             .post(body)
                             .build()
                     ).execute().use { response -> response.code to response.body?.string().orEmpty() }
-                }.getOrNull()
+                }.onFailure { lastError = it }.getOrNull()
             }
         } ?: return InstagramPage(emptyList(), trouble = InstagramTrouble.DEAD)
         return pageOf(answer.first, answer.second, topic)
