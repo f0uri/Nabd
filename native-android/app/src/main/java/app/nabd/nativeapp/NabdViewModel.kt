@@ -784,12 +784,15 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
     private val shownClips = HashSet<String>()
     /** Where each hashtag is in its own page, so a tag is paged rather than restarted. */
     private val tagCursors = HashMap<String, Long>()
+    /** The ids of the rotation: seeded by the verified table, healed through the search endpoint. */
+    private val tagIds = HashMap<String, String>(TikTokTags.IDS)
     private var tagTurn = 0
     private var reelsBusy = false
 
     fun loadDiscovery(refresh: Boolean = false) { viewModelScope.launch {
         if (refresh) {
             shownClips.clear(); tagCursors.clear(); tagTurn = 0
+            tagIds.clear(); tagIds.putAll(TikTokTags.IDS)
             state.update { it.copy(discovery = emptyList(), discoveryReady = false, discoveryError = null) }
         } else if (state.value.discovery.isNotEmpty()) return@launch
         fillReels()
@@ -828,9 +831,8 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
         var trouble: TikTokTrouble? = null
         for (attempt in names.indices) {
             val name = names[tagTurn % names.size]; tagTurn += 1
-            val id = TikTokTags.IDS[name] ?: continue
             val cursor = tagCursors[name] ?: 0L
-            val page = tikTokFeed.posts(id, cursor, name)
+            val page = pageOfTag(name, cursor)
             if (page.trouble != null) { trouble = page.trouble; continue }
             // A tag that still has more keeps its cursor; one that ran out starts again later.
             if (page.hasMore && page.cursor > cursor) tagCursors[name] = page.cursor else tagCursors.remove(name)
@@ -842,6 +844,24 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         return TikTokPage(emptyList(), 0L, false, trouble)
+    }
+
+    /**
+     * One tag's page. A verified id can rot, so a page that answers without a
+     * video sends the name back through the search endpoint once, and the live id
+     * is kept for the rest of the session. A refusal or a dead host is not an id
+     * problem and costs no second call.
+     */
+    private suspend fun pageOfTag(name: String, cursor: Long): TikTokPage {
+        val known = tagIds[name]
+        val page = if (known == null) TikTokPage(emptyList(), cursor, false, TikTokTrouble.PAYLOAD)
+        else tikTokFeed.posts(known, cursor, name)
+        if (page.trouble != TikTokTrouble.PAYLOAD && page.trouble != TikTokTrouble.HTTP) return page
+        val live = tikTokFeed.resolve(name) ?: return page
+        if (live == known) return page
+        tagIds[name] = live
+        tagCursors.remove(name)
+        return tikTokFeed.posts(live, 0L, name)
     }
 
     /**
