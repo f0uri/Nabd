@@ -28,6 +28,8 @@ data class ReelComment(val id: String, val author: Person, val text: String, val
 const val REEL_SOURCE_LINK = "link"
 /** A discovery clip: only its social layer is ours, the file stays on TikTok. */
 const val REEL_SOURCE_TIKTOK = "tiktok"
+/** A discovery clip taken from Instagram's popular feed: the file stays on Instagram's CDN. */
+const val REEL_SOURCE_INSTAGRAM = "instagram"
 
 fun publishedReelKey(id: String) = "nb:$id"
 /** The published id behind a key, or null when the reel is a discovery clip. */

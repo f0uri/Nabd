@@ -14,11 +14,16 @@ import java.io.File
  * cursors are what let the feed continue instead of starting the same page again.
  * It is bounded: the oldest ids fall out once the list is full, so the file can
  * never grow without end.
+ *
+ * Cursors come in two shapes because the sources do: TikTok counts its pages in
+ * numbers and Instagram hands back an opaque string. They are kept apart so
+ * neither source can read the other's position.
  */
 data class ReelState(
     val seen: List<String> = emptyList(),
     val cursors: Map<String, Long> = emptyMap(),
-    val turn: Int = 0
+    val turn: Int = 0,
+    val textCursors: Map<String, String> = emptyMap()
 ) {
     companion object {
         /** Roughly a few thousand reels of history: far more than one session, and still small. */
@@ -27,7 +32,8 @@ data class ReelState(
         /** The stored file, read literally. Anything that is not ours is an empty state, never a crash. */
         fun parse(text: String): ReelState? = try {
             val root = JSONObject(text)
-            if (root.optInt("v") != 1) null else {
+            // Version 1 held TikTok cursors only; version 2 adds the text cursors.
+            if (root.optInt("v") !in 1..2) null else {
                 val ids = LinkedHashSet<String>()
                 root.optJSONArray("seen")?.let { array ->
                     for (index in 0 until array.length()) {
@@ -39,16 +45,24 @@ data class ReelState(
                 root.optJSONObject("cursors")?.let { map ->
                     map.keys().forEach { name -> cursors[name] = map.optLong(name, 0L) }
                 }
-                ReelState(cap(ids.toList()), cursors, root.optInt("turn", 0))
+                val text = LinkedHashMap<String, String>()
+                root.optJSONObject("text")?.let { map ->
+                    map.keys().forEach { name ->
+                        val cursor = map.optString(name).trim()
+                        if (cursor.isNotEmpty()) text[name] = cursor
+                    }
+                }
+                ReelState(cap(ids.toList()), cursors, root.optInt("turn", 0), text)
             }
         } catch (_: Exception) {
             null
         }
 
         fun encode(state: ReelState): String = JSONObject()
-            .put("v", 1)
+            .put("v", 2)
             .put("seen", JSONArray(cap(state.seen)))
             .put("cursors", JSONObject().apply { state.cursors.forEach { (name, cursor) -> put(name, cursor) } })
+            .put("text", JSONObject().apply { state.textCursors.forEach { (name, cursor) -> put(name, cursor) } })
             .put("turn", state.turn)
             .toString()
 

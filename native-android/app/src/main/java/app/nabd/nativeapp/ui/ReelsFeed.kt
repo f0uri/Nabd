@@ -76,6 +76,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import app.nabd.nativeapp.data.Person
 import app.nabd.nativeapp.data.formatCount
 import app.nabd.nativeapp.data.REEL_SOURCE_TIKTOK
+import app.nabd.nativeapp.data.REEL_SOURCE_INSTAGRAM
+import app.nabd.nativeapp.data.REELS_SOURCE
+import app.nabd.nativeapp.data.ReelsSource
+import app.nabd.nativeapp.data.InstagramTopics
 import app.nabd.nativeapp.data.TikTokClip
 import app.nabd.nativeapp.data.ReelComment
 import app.nabd.nativeapp.data.ReelItem
@@ -111,7 +115,9 @@ private data class ReelPage(val item: ReelItem, val clip: TikTokClip? = null)
     val pages = remember(reels, clips, pulses, comments, myPulses) {
         val discovery = clips.map { clip ->
             val key = publishedReelKey(clip.id)
-            ReelPage(ReelItem(key, REEL_SOURCE_TIKTOK, clip.url, "", clip.thumbnail, clip.author, null, clip.title,
+            // A discovery clip carries the id prefix of the source it came from.
+            val source = if (clip.id.startsWith("ig:")) REEL_SOURCE_INSTAGRAM else REEL_SOURCE_TIKTOK
+            ReelPage(ReelItem(key, source, clip.url, "", clip.thumbnail, clip.author, null, clip.title,
                 "", pulses[key] ?: 0, myPulses[key], comments[key].orEmpty()), clip)
         }
         reels.map { ReelPage(it) } + discovery
@@ -139,8 +145,10 @@ private data class ReelPage(val item: ReelItem, val clip: TikTokClip? = null)
                         action = { PillButton("عاود المحاولة", onRefresh, brush = null, height = 42.dp, fontSize = 13, icon = Icons.Outlined.Refresh) })
                     else -> EmptyState(Icons.Outlined.LocalFireDepartment,
                         if (query != null) "ما كايناش مقاطع فـ«$query»" else "ما كايناش ريلزات دابا",
-                        if (query != null) "جرّب هاشتاغ آخر، ولا رجع للريلزات." else
-                            "الريلزات اللي كينشروها الناس غيبانو هنا، ومعاهم مقاطع من تيك توك.",
+                        if (query != null) "جرّب موضوع آخر، ولا رجع للريلزات." else
+                            if (REELS_SOURCE == ReelsSource.INSTAGRAM)
+                                "الريلزات اللي كينشروها الناس غيبانو هنا، ومعاهم مقاطع من إنستغرام."
+                            else "الريلزات اللي كينشروها الناس غيبانو هنا، ومعاهم مقاطع من تيك توك.",
                         modifier = Modifier.padding(horizontal = 20.dp))
                 }
             }
@@ -408,9 +416,12 @@ private const val PREPARE_TIMEOUT_MS = 12_000L
                 GlassCard(radius = 26.dp) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("بحث فالريلزات", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Black)
-                        Text("كتب هاشتاغ (بحال: مراكش، كازا، اكسبلور) ونعرضو ليك مقاطعو.",
+                        Text(
+                            if (REELS_SOURCE == ReelsSource.INSTAGRAM)
+                                "كتب موضوع (بحال: " + InstagramTopics.NAMES.take(3).joinToString("، ") + ") ونعرضو ليك مقاطعه."
+                            else "كتب هاشتاغ (بحال: مراكش، كازا، اكسبلور) ونعرضو ليك مقاطعو.",
                             color = Muted, fontSize = 12.5.sp, lineHeight = 19.sp)
-                        NabdField(term, { term = it }, "الهاشتاغ", Modifier.fillMaxWidth(),
+                        NabdField(term, { term = it }, if (REELS_SOURCE == ReelsSource.INSTAGRAM) "الموضوع" else "الهاشتاغ", Modifier.fillMaxWidth(),
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = ImeAction.Search))
                         if (searching) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)

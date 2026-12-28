@@ -40,6 +40,10 @@ assert 'MediaFiles.spill(' in code, 'Every write must empty the vault when it no
 # The reels feed is read from the public hashtag endpoints: no key, no account, no seed file.
 assert 'challenge/posts' in code and 'challenge/search' in code and 'www.tikwm.com' in code, 'The reels source is not the hashtag feed'
 assert not (root/'app/src/main/assets/reels-seed.json').exists(), 'The curated seed file is gone: the feed is live'
+# The Instagram source is the logged-out popular feed: a guest session and one persisted query.
+assert 'xig_logged_out_popular_search_media_info' in code, 'The Instagram popular query is missing'
+assert '27319959457629526' in code, 'The Instagram persisted query id is missing'
+assert 'sec-fetch-site' in code.lower() and '/popular/' in code, 'The Instagram request contract lost a required part'
 assert not __import__('re').search(r'pixabay\.com/api/videos/\?key=[A-Za-z0-9]', code), 'A Pixabay key was committed'
 for required in ('getPackageArchiveInfo','apkContentsSigners','MessageDigest','getUriForFile','canRequestPackageInstalls','withContext(Dispatchers.IO)','TELEGRAM_CONFLICT','OPEN_READONLY'):
     assert required in code, required

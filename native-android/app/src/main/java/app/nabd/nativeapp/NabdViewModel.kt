@@ -796,16 +796,22 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteMessage(thread: String, id: String) = change { deleteMessage(thread, id) }
     fun readThread(thread: String) = change { readThread(thread) }
     /**
-     * The reels tab is TikTok: the Arabic hashtags of [TikTokTags], each one
-     * paged by its own cursor, rotated one call at a time at about a request a
-     * second, and never the same video twice in a session. A source that refuses
-     * becomes an Arabic line in the tab, never a blank screen.
+     * The reels tab runs one source at a time: [REELS_SOURCE] decides which, and
+     * both sources are kept wired so the switch is the whole change.
+     *
+     * Instagram: the logged-out popular feed of [InstagramTopics], each topic paged
+     * by its own cursor, rotated one call at a time, and never the same clip twice.
+     * TikTok: the Arabic hashtags of [TikTokTags], the same rotation over tikwm.
      */
     private val tikTokFeed = TikTokFeed()
+    private val instagramFeed = InstagramFeed()
     /** Every video already on the tab in this session: the same clip never comes back. */
     private val shownClips = LinkedHashSet<String>()
     /** Where each hashtag is in its own page, so a tag is paged rather than restarted. */
     private val tagCursors = HashMap<String, Long>()
+    /** Where each Instagram topic is in its own page: the source's cursor is an opaque string. */
+    private val igCursors = HashMap<String, String>()
+    private var igTurn = 0
     /** The ids of the rotation: seeded by the verified table, healed through the search endpoint. */
     private val tagIds = HashMap<String, String>(TikTokTags.IDS)
     private var tagTurn = 0
@@ -831,6 +837,7 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
         val term = raw.trim().trimStart('#').trim()
         if (term.isEmpty()) return@launch
         if (reelsBusy) return@launch
+        if (REELS_SOURCE == ReelsSource.INSTAGRAM) { searchInstagram(term); return@launch }
         reelsBusy = true
         state.update { it.copy(reelSearching = true, reelSearchNote = null) }
         try {
@@ -889,12 +896,94 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
     /** One page into the tab, whoever asked for it. */
     private suspend fun fillOnce() {
         loadReelState()
-        val page = nextTikTokPage()
+        val page = nextPage()
         state.update { current ->
             if (page.clips.isEmpty()) current.copy(discoveryReady = true,
-                discoveryError = if (current.discovery.isEmpty())
-                    tiktokTroubleMessage(page.trouble ?: TikTokTrouble.PAYLOAD) else current.discoveryError)
+                discoveryError = if (current.discovery.isEmpty()) page.error else current.discoveryError)
             else current.copy(discovery = current.discovery + page.clips, discoveryReady = true, discoveryError = null)
+        }
+    }
+
+    /** A page of clips, with the Arabic line of whatever went wrong instead of clips. */
+    private data class FeedPage(val clips: List<TikTokClip>, val error: String? = null)
+
+    /** A page from whichever source this build runs on. */
+    private suspend fun nextPage(): FeedPage = when (REELS_SOURCE) {
+        ReelsSource.INSTAGRAM -> nextInstagramPage()
+        ReelsSource.TIKTOK -> nextTikTokPage().let { page ->
+            FeedPage(page.clips, page.trouble?.let { tiktokTroubleMessage(it) })
+        }
+    }
+
+    /**
+     * One page of the Instagram rotation: each turn takes the next topic from that
+     * topic's own cursor, and skips every clip the tab already carries. A topic
+     * that answered with nothing is not an error and the next one is tried; a
+     * source that is down is reported as down, never as an empty feed.
+     */
+    private suspend fun nextInstagramPage(): FeedPage {
+        val query = state.value.reelQuery
+        val names = if (query != null) listOf(query) else InstagramTopics.NAMES
+        var trouble: InstagramTrouble? = null
+        var answeredEmpty = false
+        for (attempt in names.indices) {
+            val name = if (query != null) query else names[igTurn % names.size]
+            if (query == null) igTurn += 1
+            val page = instagramPageFor(name)
+            if (page.trouble != null) { trouble = page.trouble; continue }
+            if (page.clips.isNotEmpty()) return FeedPage(page.clips)
+            answeredEmpty = true
+        }
+        saveReelState()
+        // A source that failed is the reason, even when some topics were only empty.
+        if (trouble != null) return FeedPage(emptyList(), instagramTroubleMessage(trouble))
+        if (query != null) return FeedPage(emptyList(), "ما لقيناش مقاطع فـ«$query» دابا.")
+        return FeedPage(emptyList(), if (answeredEmpty) INSTAGRAM_EMPTY_MESSAGE else null)
+    }
+
+    /** One topic's page, cursor advanced and filtered against everything already shown. */
+    private suspend fun instagramPageFor(topic: String): InstagramPage {
+        val cursor = igCursors[topic].orEmpty()
+        val page = instagramFeed.posts(topic, cursor)
+        if (page.trouble != null) return page
+        // A topic that still has more keeps its cursor; one that ran out starts again later.
+        if (page.hasMore && page.cursor.isNotEmpty() && page.cursor != cursor) igCursors[topic] = page.cursor
+        else igCursors.remove(topic)
+        val shown = shownClips + state.value.discovery.map { it.id }
+        val fresh = page.clips.filter { it.id.isNotBlank() && it.id !in shown }.distinctBy { it.id }
+        // Nothing fresh: the seen list is left exactly as it was, so a broken run cannot poison it.
+        if (fresh.isEmpty()) return InstagramPage(emptyList(), page.cursor, page.hasMore, null)
+        shownClips.addAll(fresh.map { it.id })
+        trimShown()
+        saveReelState()
+        return InstagramPage(fresh, page.cursor, page.hasMore, null)
+    }
+
+    /**
+     * Instagram has topics, not a keyword search. A word that is not one of the
+     * topics says so, with the list, instead of pretending to look it up.
+     */
+    private suspend fun searchInstagram(term: String) {
+        val topic = InstagramTopics.match(term)
+        if (topic == null) {
+            state.update { it.copy(reelSearching = false,
+                reelSearchNote = "إنستغرام ما عندوش بحث بالكلمات. المواضيع اللي كندورو عليها: " +
+                    InstagramTopics.NAMES.joinToString("، ") + ".") }
+            return
+        }
+        reelsBusy = true
+        state.update { it.copy(reelSearching = true, reelSearchNote = null) }
+        try {
+            loadReelState()
+            state.update { it.copy(reelQuery = topic, reelSearching = false, reelSearchNote = null,
+                discovery = emptyList(), discoveryReady = false, discoveryError = null) }
+            fillOnce()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            state.update { it.copy(reelSearching = false, reelSearchNote = "تعذر البحث دابا. عاود المحاولة.") }
+        } finally {
+            reelsBusy = false
         }
     }
 
@@ -945,7 +1034,9 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
         val saved = withContext(Dispatchers.IO) { ReelStateStore.read(getApplication()) }
         shownClips.addAll(saved.seen)
         saved.cursors.forEach { (name, cursor) -> if (cursor > 0L) tagCursors[name] = cursor }
+        saved.textCursors.forEach { (name, cursor) -> if (cursor.isNotEmpty()) igCursors[name] = cursor }
         tagTurn = saved.turn
+        igTurn = saved.turn
         trimShown()
     }
 
@@ -960,7 +1051,7 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun saveReelState() {
-        val snapshot = ReelState(shownClips.toList(), HashMap(tagCursors), tagTurn)
+        val snapshot = ReelState(shownClips.toList(), HashMap(tagCursors), maxOf(tagTurn, igTurn), HashMap(igCursors))
         viewModelScope.launch(Dispatchers.IO) { ReelStateStore.write(getApplication(), snapshot) }
     }
 
