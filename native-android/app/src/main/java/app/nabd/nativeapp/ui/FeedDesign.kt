@@ -330,6 +330,18 @@ private fun DrawPathPoints(width: Float, height: Float): Path = Path().also { pa
     }
 }
 
+/** "منذ …" for a post date, or the plain day when the date cannot be read. */
+internal fun relativePostDate(date: String): String = runCatching {
+    val elapsed = java.time.Duration.between(java.time.Instant.parse(date), java.time.Instant.now()).seconds.coerceAtLeast(0)
+    when {
+        elapsed < 60 -> "الآن"
+        elapsed < 3600 -> { val minutes = elapsed / 60; if (minutes == 1L) "منذ دقيقة واحدة" else if (minutes == 2L) "منذ دقيقتين" else "منذ $minutes دقائق" }
+        elapsed < 86400 -> { val hours = elapsed / 3600; if (hours == 1L) "منذ ساعة واحدة" else if (hours == 2L) "منذ ساعتين" else "منذ $hours ساعات" }
+        elapsed < 604800 -> { val days = elapsed / 86400; if (days == 1L) "منذ يوم واحد" else if (days == 2L) "منذ يومين" else "منذ $days أيام" }
+        else -> date.take(10)
+    }
+}.getOrDefault(date.take(10))
+
 /** Wall-clock time of a message, always readable and never a raw ISO string. */
 internal fun clockTime(date: String): String = runCatching {
     val at = java.time.ZonedDateTime.parse(date).withZoneSameInstant(java.time.ZoneId.systemDefault())
