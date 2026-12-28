@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
@@ -43,7 +44,7 @@ import kotlinx.coroutines.delay
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(Canvas)) {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                Row(Modifier.fillMaxWidth().background(Canvas).padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassCircle(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "رجع", onClose, size = 40.dp)
                     Column(Modifier.weight(1f)) {
@@ -52,8 +53,9 @@ import kotlinx.coroutines.delay
                             color = Muted, fontSize = 11.5.sp, lineHeight = 17.sp)
                     }
                 }
+                // وزن، ماشي fillMaxSize: الـWebView كان كيغطي الراس وزر الرجوع.
                 AndroidView(
-                    modifier = Modifier.fillMaxSize().testTag("pin-signin-webview"),
+                    modifier = Modifier.fillMaxWidth().weight(1f).testTag("pin-signin-webview"),
                     factory = { context ->
                         WebView(context).apply {
                             settings.javaScriptEnabled = true
