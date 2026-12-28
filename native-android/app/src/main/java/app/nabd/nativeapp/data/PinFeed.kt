@@ -52,17 +52,6 @@ fun pinTroubleMessage(trouble: PinTrouble): String = when (trouble) {
 data class PinPage(val pins: List<PinItem>, val trouble: PinTrouble? = null)
 
 /**
- * الكلمات اللي كدور عليها الصور. البحث العام ديال بينترست ما عندوش تصفح،
- * إذن كل كلمة هي صفحة، والكلمات كيتبدلو وحدة بوحدة.
- *
- * مقيس نهار 28 دجنبر 2026 من جلسة بلا حساب: كل كلمة جاوبت بـ17 ولا 18 نتيجة،
- * وكل نتيجة فيها صورة أصلية، والصورة المصغّرة 736x موجودة فحال ما كانت.
- */
-object PinKeywords {
-    val WORDS: List<String> = listOf("ديكور المنزل", "أزياء", "طبخ مغربي", "طبيعة", "سفر", "رياضة")
-}
-
-/**
  * بينترست بلا حساب: البحث العام ديال الصور.
  *
  * - `GET /resource/BaseSearchResource/get/` مع `X-Pinterest-PWS-Handler:

@@ -228,7 +228,7 @@ private fun DrawPathPoints(width: Float, height: Float): Path = Path().also { pa
     pins: List<app.nabd.nativeapp.data.PinItem> = emptyList(), savedPins: Set<String> = emptySet(),
     pinsMore: Boolean = false, pinsBusy: Boolean = false, pinsError: String? = null,
     onMorePins: () -> Unit = {}, onOpenPin: (app.nabd.nativeapp.data.PinItem) -> Unit = {},
-    onDownloadPin: (app.nabd.nativeapp.data.PinItem) -> Unit = {}) {
+    onDownloadPin: (app.nabd.nativeapp.data.PinItem) -> Unit = {}, onPinKeywords: () -> Unit = {}) {
     val posts = remember(snapshot.posts, filter, search) { snapshot.posts.filter { p ->
         (filter != "friends" || p.author.friend) && (filter != "image" || p.image != null) && (search.isBlank() || p.text.contains(search, true) || p.author.name.contains(search, true))
     } }
@@ -273,6 +273,8 @@ private fun DrawPathPoints(width: Float, height: Float): Path = Path().also { pa
                         FilterPill(label, key == filter) { onFilter(key) }
                     }
                 }
+                // كلمات بينترست: من هنا، بلا ما يدور فالإعدادات.
+                GlassCircle(Icons.Outlined.Search, "كلمات بينترست", onPinKeywords, enabled = true, size = 38.dp, tint = Muted)
                 GlassCircle(Icons.Outlined.Refresh, "تحديث المنشورات", onRefresh, enabled = true, size = 38.dp, tint = Muted)
             }
         }

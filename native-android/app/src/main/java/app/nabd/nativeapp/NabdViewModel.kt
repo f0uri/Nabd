@@ -38,6 +38,8 @@ data class AppState(val starting: Boolean = true, val signedIn: Boolean = false,
     val pinsMore: Boolean = false,
     /** المصدر واقف، ولا كلمة ما جابتش صور: كلمة بالدارجة فبلاصت الصور، ماشي بلاصة خاوية. */
     val pinsError: String? = null,
+    /** كلمات بينترست اللي كيدور عليها الفيد، وواش كل وحدة داخلة. */
+    val pinKeywords: List<PinKeyword> = emptyList(),
     /** الصور اللي تحمّلو فهاد الجلسة. */
     val savedPins: Set<String> = emptySet())
 data class UpdateState(val release: ApkRelease? = null, val visible: Boolean = false, val phase: String = "idle", val received: Long = 0, val total: Long = 0, val file: File? = null, val error: String? = null)
@@ -50,6 +52,7 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
     /** الجلسة ديال الخادم (JWT) مشفرة فـ keystore، منفصلة على جلسة النسخة. */
     private val serverSession = ServerSession(application, namespace)
     private val pinFeed = PinFeed()
+    private val pinKeywordStore = PinKeywordStore(application)
     /** الكلمة اللي كتدور عليها الصور دابا. */
     private var pinTurn = 0
     private val transport = TelegramTransport(BuildConfig.TELEGRAM_TOKEN, BuildConfig.TELEGRAM_CHAT)
@@ -105,7 +108,7 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
                 state.update { it.copy(dismissed = seen, seen = watched) }
                 mark("announcements")
             }
-            if (token != null) { refresh(); loadDiscovery(); loadPins() }
+            if (token != null) { loadPinKeywords(); refresh(); loadDiscovery(); loadPins() }
             else launch { accountState.value = withContext(Dispatchers.IO) { book.read() } }
             launch { delay(4000); checkUpdates(false) }
         }
@@ -346,6 +349,7 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
         }
         state.update { it.copy(signedIn = true, error = null) }
         refreshAccounts()
+        loadPinKeywords()
         loadPins()
     }
 
@@ -487,7 +491,8 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
         pinsJob = viewModelScope.launch {
             state.update { it.copy(pinsBusy = true) }
             try {
-                val word = PinKeywords.WORDS[pinTurn % PinKeywords.WORDS.size]
+                val words = activePinKeywords(state.value.pinKeywords)
+                val word = words[pinTurn % words.size]
                 pinTurn += 1
                 val page = pinFeed.search(word)
                 val trouble = page.trouble
@@ -508,6 +513,49 @@ class NabdViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 state.update { it.copy(pinsBusy = false) }
             }
+        }
+    }
+
+    /** لائحة الكلمات من التليفون: كتبان فالشاشة، وهي اللي كيستعمل الفيد. */
+    private suspend fun loadPinKeywords() {
+        val words = withContext(Dispatchers.IO) { pinKeywordStore.read() }
+        state.update { it.copy(pinKeywords = words) }
+    }
+
+    /** كلمة جديدة: كتبقى فالتليفون، وكتدخل فالدوران نيشان بلا ما يعاود يسد التطبيق. */
+    fun addPinKeyword(raw: String) {
+        val word = PinKeywords.clean(raw) ?: return
+        val current = state.value.pinKeywords
+        if (current.size >= PinKeywords.MAX) return
+        if (current.any { it.word.equals(word, ignoreCase = true) }) return
+        val next = current + PinKeyword(word, true)
+        state.update { it.copy(pinKeywords = next, pinsError = null) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { pinKeywordStore.write(next) }
+            // الكلمة الجديدة كتدخل من دابا: الدوران كيبدا منها.
+            pinTurn = next.count { it.active } - 1
+            loadMorePins()
+        }
+    }
+
+    /** حيّد كلمة: كتخرج من التليفون ومن الدوران. */
+    fun removePinKeyword(word: String) {
+        val next = state.value.pinKeywords.filterNot { it.word == word }
+        state.update { it.copy(pinKeywords = next.ifEmpty { PinKeywords.DEFAULTS.map { PinKeyword(it) } }) }
+        val saved = state.value.pinKeywords
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { pinKeywordStore.write(saved) }
+            loadMorePins()
+        }
+    }
+
+    /** طفّي/شعّل كلمة بلا ما تحيّدها. */
+    fun togglePinKeyword(word: String) {
+        val next = state.value.pinKeywords.map { if (it.word == word) it.copy(active = !it.active) else it }
+        state.update { it.copy(pinKeywords = next) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { pinKeywordStore.write(next) }
+            loadMorePins()
         }
     }
 

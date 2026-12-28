@@ -122,6 +122,8 @@ private data class RosterState(val title: String, val personId: String?, val kin
     val savedAccounts by vm.accounts.collectAsStateWithLifecycle()
     /** الصورة اللي تحلات فالمعرض: كيدور على كل الصور اللي فالفيد. */
     var pinViewer by remember { mutableStateOf<String?>(null) }
+    /** شاشة كلمات بينترست: من الفيد نيشان. */
+    var pinKeywordsOpen by remember { mutableStateOf(false) }
     val invite: () -> Unit = {
         val code = snapshot?.me?.inviteCode.orEmpty()
         clipboard.setText(AnnotatedString(inviteLink(code)))
@@ -307,7 +309,8 @@ private data class RosterState(val title: String, val personId: String?, val kin
                             // الضغطة على صورة كتحل المعرض داخل التطبيق، ماشي بينترست.
                             onOpenPin={ pin -> pinViewer = pin.id },
                             onDownloadPin={ pin -> vm.downloadPin(pin) },
-                            pinsMore=state.pinsMore, pinsBusy=state.pinsBusy, onMorePins=vm::loadMorePins)
+                            pinsMore=state.pinsMore, pinsBusy=state.pinsBusy, onMorePins=vm::loadMorePins,
+                            onPinKeywords={ pinKeywordsOpen = true })
                     }
                 }
             }
@@ -348,6 +351,9 @@ private data class RosterState(val title: String, val personId: String?, val kin
     if (storyComposer) StoryCreator(state.busy, state.error, close = { storyComposer = false }, publish = { text, image, color -> vm.addStory(text, image, color) { storyComposer = false } })
     if (credentials) CredentialsDialog(state.busy, state.error, { credentials = false }) { current, newPassword, email -> vm.credentials(current, newPassword, email) { credentials = false } }
     if (viewer != null) ImageViewer(viewer!!) { viewer = null }
+    if (pinKeywordsOpen) PinKeywordsScreen(state.pinKeywords, state.pinsBusy,
+        onAdd = { vm.addPinKeyword(it) }, onRemove = { vm.removePinKeyword(it) }, onToggle = { vm.togglePinKeyword(it) },
+        onClose = { pinKeywordsOpen = false })
     val openPin = pinViewer
     if (openPin != null && state.pins.isNotEmpty()) PinViewer(state.pins, openPin, state.savedPins,
         onDownload = { pin -> vm.downloadPin(pin) }, onClose = { pinViewer = null })
